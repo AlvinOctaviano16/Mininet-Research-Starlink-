@@ -2,14 +2,18 @@
 __pycache__/
 *.pyc
 
-# Env
-.env
+# Virtual env
+env/
 venv/
+.venv/
+
+# Environment file
+.env
 
 # Output
 results/
 
-# Node (kalau ada)
+# Node
 node_modules/
 
 # OS
