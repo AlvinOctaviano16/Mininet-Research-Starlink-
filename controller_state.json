@@ -1,0 +1,25 @@
+{
+  "timestamp": 1781505920.6090636,
+  "ingress": "s7",
+  "egress": "s7",
+  "active_route": [
+    "s7"
+  ],
+  "dead_links": [],
+  "dead_ports": [],
+  "active_nodes": [
+    6,
+    1,
+    9,
+    10,
+    5,
+    4,
+    2,
+    11,
+    8,
+    3,
+    7
+  ],
+  "handover_transient": false,
+  "handover_type": "INGRESS"
+}

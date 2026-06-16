@@ -1,0 +1,615 @@
+"""
+/home/octaviano16/Documents/Starlink-Research/mininet-implementation/tests/visualizer.py
+visualizer.py — Analisis Baseline Performa Jaringan Satelit LEO Starlink
+Menghasilkan 7 gambar terpisah (PNG + PDF per gambar):
+
+  image1 : Throughput Downlink  (TCP vs UDP) — line plot + bar chart
+  image2 : Throughput Uplink    (TCP vs UDP) — line plot + bar chart
+  image3 : Latency Uplink       (TCP vs UDP) — line plot + bar chart
+  image4 : Latency Downlink     (TCP vs UDP) — line plot + bar chart
+  image5 : Packet Loss Downlink (TCP vs UDP) — line plot + bar chart
+  image6 : Packet Loss Uplink   (TCP vs UDP) — line plot + bar chart
+  image7 : TCP CWND             (Uplink vs Downlink) — single line plot
+
+Jalankan dari direktori MININET-IMPLEMENTATION/:
+    python3 tests/visualizer.py
+"""
+
+import os
+import re
+import json
+import numpy as np
+import pandas as pd
+import matplotlib
+import matplotlib.pyplot as plt
+import matplotlib.ticker as ticker
+from matplotlib.lines import Line2D
+
+matplotlib.use('Agg')
+matplotlib.rcParams.update({
+    'font.family':      'DejaVu Sans',
+    'font.size':        10,
+    'axes.titlesize':   12,
+    'axes.labelsize':   10,
+    'legend.fontsize':  9,
+    'figure.dpi':       150,
+    'axes.spines.top':  False,
+    'axes.spines.right':False,
+})
+
+# ══ Path ══════════════════════════════════════════════════════════════════════
+
+RESULTS_TCP = 'results/tcp'
+RESULTS_UDP = 'results/udp'
+OUTPUT_DIR  = 'results'
+
+# ══ Warna ═════════════════════════════════════════════════════════════════════
+
+C_TCP     = '#1a6faf'   # biru tua   — TCP
+C_UDP     = '#c0392b'   # merah tua  — UDP
+C_CWND_UP = '#7d3c98'   # ungu tua   — CWND uplink
+C_CWND_DN = '#c39bd3'   # ungu muda  — CWND downlink
+
+C_HW_EGRESS  = '#27ae60'
+C_HW_INGRESS = '#2980b9'
+C_HW_FULL    = '#e74c3c'
+C_HW_RELAY   = '#95a5a6'
+
+ALPHA_LINE = 0.85
+LW_MAIN    = 1.5
+LW_HV      = 1.0
+
+# ══ Parsers ═══════════════════════════════════════════════════════════════════
+
+def load_iperf3(filepath):
+    try:
+        with open(filepath, 'r') as f:
+            return json.load(f)
+    except Exception as e:
+        print(f'[WARN] Tidak bisa membaca {filepath}: {e}')
+        return None
+
+
+def parse_intervals(data, protocol='TCP'):
+    if not data or 'intervals' not in data:
+        return None
+
+    out = {'time': [], 'throughput_mbps': []}
+    if protocol == 'TCP':
+        out.update({'retransmits': [], 'rtt_ms': [], 'loss_pct': []})
+    else:
+        out.update({'loss_pct': [], 'jitter_ms': []})
+
+    for iv in data['intervals']:
+        s = iv.get('sum', {})
+        out['time'].append(float(s.get('start', 0)))
+        out['throughput_mbps'].append(float(s.get('bits_per_second', 0)) / 1e6)
+
+        if protocol == 'TCP':
+            retx       = int(s.get('retransmits', 0))
+            bytes_sent = max(float(s.get('bytes', 1)), 1)
+            pkts_est   = max(bytes_sent / 1448.0, 1)
+            out['retransmits'].append(retx)
+            out['loss_pct'].append(retx / pkts_est * 100.0)
+            out['rtt_ms'].append(float(s.get('mean_rtt', 0)) / 1000.0)
+        else:
+            total = max(int(s.get('packets', 1)), 1)
+            lost  = int(s.get('lost_packets', 0))
+            out['loss_pct'].append(lost / total * 100.0)
+            out['jitter_ms'].append(float(s.get('jitter_ms', 0)))
+
+    return out
+
+
+_PING_RE = re.compile(r'\[(\d+\.\d+)\].*time=(\d+\.?\d*)\s*ms')
+
+def parse_ping(filepath):
+    timestamps, rtts = [], []
+    try:
+        with open(filepath, 'r') as f:
+            for line in f:
+                m = _PING_RE.search(line)
+                if m:
+                    timestamps.append(float(m.group(1)))
+                    rtts.append(float(m.group(2)))
+    except Exception as e:
+        print(f'[WARN] Tidak bisa membaca {filepath}: {e}')
+    if not timestamps:
+        return [], []
+    t0 = timestamps[0]
+    return [t - t0 for t in timestamps], rtts
+
+
+def parse_cwnd(filepath):
+    elapsed, cwnds = [], []
+    try:
+        df = pd.read_csv(filepath)
+        if df.empty:
+            return elapsed, cwnds
+        for _, row in df.iterrows():
+            try:
+                elapsed.append(float(row['elapsed_s']))
+                cwnds.append(float(row['cwnd_pkts']))
+            except (ValueError, TypeError):
+                pass
+    except Exception as e:
+        print(f'[WARN] Tidak bisa membaca {filepath}: {e}')
+    return elapsed, cwnds
+
+
+def parse_handover(filepath):
+    result = {'all': [], 'egress': [], 'ingress': [], 'full': [], 'relay': []}
+    try:
+        df = pd.read_csv(filepath)
+        if df.empty or 'elapsed_s' not in df.columns:
+            return result
+        for _, row in df.iterrows():
+            t = row.get('elapsed_s')
+            if pd.isna(t):
+                continue
+            t = float(t)
+            result['all'].append(t)
+            if 'prev_path' in df.columns:
+                pi = str(row.get('prev_ingress', ''))
+                ni = str(row.get('new_ingress',  ''))
+                pe = str(row.get('prev_egress',  ''))
+                ne = str(row.get('new_egress',   ''))
+                if (pi != ni) and (pe != ne):
+                    result['full'].append(t)
+                elif pi != ni:
+                    result['ingress'].append(t)
+                elif pe != ne:
+                    result['egress'].append(t)
+                else:
+                    result['relay'].append(t)
+            else:
+                result['egress'].append(t)
+    except Exception as e:
+        print(f'[WARN] Tidak bisa membaca {filepath}: {e}')
+    return result
+
+# ══ Helper plot ════════════════════════════════════════════════════════════════
+
+def add_handover_markers(ax, events_dict):
+    style_map = {
+        'egress':  (C_HW_EGRESS,  '--', 'Egress handover'),
+        'ingress': (C_HW_INGRESS, '--', 'Ingress handover'),
+        'full':    (C_HW_FULL,    '-',  'Full handover (ingress+egress)'),
+        'relay':   (C_HW_RELAY,   ':',  'Relay handover (ISL only)'),
+    }
+    drawn = set()
+    for hw_type, (color, ls, label) in style_map.items():
+        for t in events_dict.get(hw_type, []):
+            lbl = label if label not in drawn else '_nolegend_'
+            ax.axvline(x=t, color=color, linestyle=ls,
+                       linewidth=LW_HV, alpha=0.6, label=lbl)
+            drawn.add(label)
+
+
+def handover_legend_handles():
+    return [
+        Line2D([0],[0], color=C_HW_EGRESS,  linestyle='--', lw=LW_HV, label='Egress handover'),
+        Line2D([0],[0], color=C_HW_INGRESS, linestyle='--', lw=LW_HV, label='Ingress handover'),
+        Line2D([0],[0], color=C_HW_FULL,    linestyle='-',  lw=LW_HV, label='Full handover (ingress+egress)'),
+        Line2D([0],[0], color=C_HW_RELAY,   linestyle=':',  lw=LW_HV, label='Relay handover (ISL only)'),
+    ]
+
+
+def style_ax(ax, xlabel='Waktu (detik)', ylabel='', title='', xlim_max=185):
+    ax.set_xlabel(xlabel, fontsize=10)
+    ax.set_ylabel(ylabel, fontsize=10)
+    ax.set_title(title, fontweight='bold', pad=8)
+    ax.grid(True, alpha=0.2, linestyle=':', color='gray')
+    ax.set_xlim(left=0, right=xlim_max)
+    ax.xaxis.set_major_locator(ticker.MultipleLocator(10))
+    ax.xaxis.set_minor_locator(ticker.MultipleLocator(5))
+    handles, labels = ax.get_legend_handles_labels()
+    by_label = dict(zip(labels, handles))
+    if by_label:
+        ax.legend(by_label.values(), by_label.keys(),
+                  loc='upper right', framealpha=0.88,
+                  edgecolor='#cccccc', fontsize=9)
+
+
+def style_bar_ax(ax, ylabel, title, labels):
+    ax.set_ylabel(ylabel, fontsize=10)
+    ax.set_title(title, fontweight='bold', pad=8)
+    ax.set_xticks(range(len(labels)))
+    ax.set_xticklabels(labels, fontsize=10)
+    ax.grid(True, alpha=0.2, linestyle=':', axis='y', color='gray')
+    ax.spines['top'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    ax.set_ylim(bottom=0)
+
+
+def add_bar_labels(ax, bars, fmt='{:.2f}'):
+    for bar in bars:
+        h = bar.get_height()
+        if h > 0:
+            ax.text(bar.get_x() + bar.get_width() / 2,
+                    h + h * 0.02, fmt.format(h),
+                    ha='center', va='bottom', fontsize=9.5, fontweight='bold')
+
+
+def save_figure(fig, name):
+    pdf = f'{OUTPUT_DIR}/{name}.pdf'
+    png = f'{OUTPUT_DIR}/{name}.png'
+    fig.savefig(pdf, dpi=300, bbox_inches='tight', format='pdf')
+    fig.savefig(png, dpi=150, bbox_inches='tight')
+    print(f'[OK] {name}.pdf + .png')
+    plt.close(fig)
+
+
+def make_fig_2col(suptitle):
+    """Figure 1 baris 2 kolom: line plot (lebar) | bar chart (sempit)."""
+    fig, (ax_l, ax_b) = plt.subplots(
+        1, 2, figsize=(15, 6),
+        gridspec_kw={'width_ratios': [2.5, 1]}
+    )
+    fig.suptitle(suptitle, fontsize=11, fontweight='bold', y=1.02)
+    return fig, ax_l, ax_b
+
+
+def add_hw_legend_bottom(fig):
+    """Tambahkan legend handover di bawah figure."""
+    fig.legend(handles=handover_legend_handles(),
+               loc='lower left', ncol=2, fontsize=8.5,
+               frameon=True, edgecolor='#cccccc',
+               bbox_to_anchor=(0.02, -0.10))
+
+# ══ IMAGE 1: Throughput DOWNLINK ══════════════════════════════════════════════
+
+def make_image1():
+    hw = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 1 — Throughput Downlink: TCP vs UDP\n'
+        'Jaringan Satelit LEO Starlink | Durasi 180 detik'
+    )
+
+    tcp_avg = udp_avg = 0.0
+
+    for proto, rdir, color in [('TCP', RESULTS_TCP, C_TCP), ('UDP', RESULTS_UDP, C_UDP)]:
+        data = load_iperf3(f'{rdir}/{proto.lower()}_downlink.json')
+        ivs  = parse_intervals(data, protocol=proto)
+        if ivs:
+            ax_l.plot(ivs['time'], ivs['throughput_mbps'],
+                      color=color, linewidth=LW_MAIN, alpha=ALPHA_LINE,
+                      label=f'{proto} Downlink')
+            avg = float(np.mean(ivs['throughput_mbps']))
+            if proto == 'TCP':
+                tcp_avg = avg
+            else:
+                udp_avg = avg
+
+    ax_l.axhline(150, color='#bdc3c7', linestyle='--', linewidth=0.9,
+                 alpha=0.6, label='Ceiling (150 Mbps)')
+    add_handover_markers(ax_l, hw)
+    style_ax(ax_l, ylabel='Throughput (Mbps)', title='(a) Throughput Downlink vs Waktu')
+    add_hw_legend_bottom(fig)
+
+    bars = ax_b.bar(['TCP Downlink', 'UDP Downlink'], [tcp_avg, udp_avg],
+                    color=[C_TCP, C_UDP], width=0.5, edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars)
+    style_bar_ax(ax_b, 'Rata-rata Throughput (Mbps)',
+                 '(b) Rata-rata Throughput\nDownlink (180 detik)',
+                 ['TCP Downlink', 'UDP Downlink'])
+
+    plt.tight_layout()
+    save_figure(fig, 'image1_throughput_downlink')
+
+# ══ IMAGE 2: Throughput UPLINK ════════════════════════════════════════════════
+
+def make_image2():
+    hw = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 2 — Throughput Uplink: TCP vs UDP\n'
+        'Jaringan Satelit LEO Starlink | Durasi 180 detik'
+    )
+
+    tcp_avg = udp_avg = 0.0
+
+    for proto, rdir, color in [('TCP', RESULTS_TCP, C_TCP), ('UDP', RESULTS_UDP, C_UDP)]:
+        data = load_iperf3(f'{rdir}/{proto.lower()}_uplink.json')
+        ivs  = parse_intervals(data, protocol=proto)
+        if ivs:
+            ax_l.plot(ivs['time'], ivs['throughput_mbps'],
+                      color=color, linewidth=LW_MAIN, alpha=ALPHA_LINE,
+                      label=f'{proto} Uplink')
+            avg = float(np.mean(ivs['throughput_mbps']))
+            if proto == 'TCP':
+                tcp_avg = avg
+            else:
+                udp_avg = avg
+
+    ax_l.axhline(20, color='#bdc3c7', linestyle='--', linewidth=0.9,
+                 alpha=0.6, label='Ceiling (20 Mbps)')
+    add_handover_markers(ax_l, hw)
+    style_ax(ax_l, ylabel='Throughput (Mbps)', title='(a) Throughput Uplink vs Waktu')
+    add_hw_legend_bottom(fig)
+
+    bars = ax_b.bar(['TCP Uplink', 'UDP Uplink'], [tcp_avg, udp_avg],
+                    color=[C_TCP, C_UDP], width=0.5, edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars)
+    style_bar_ax(ax_b, 'Rata-rata Throughput (Mbps)',
+                 '(b) Rata-rata Throughput\nUplink (180 detik)',
+                 ['TCP Uplink', 'UDP Uplink'])
+
+    plt.tight_layout()
+    save_figure(fig, 'image2_throughput_uplink')
+
+# ══ IMAGE 3: Latency UPLINK ═══════════════════════════════════════════════════
+
+def make_image3():
+    hw = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 3 — Latency (RTT) Uplink: TCP vs UDP\n'
+        'Jaringan Satelit LEO Starlink | Durasi 180 detik'
+    )
+
+    tcp_rtts = udp_rtts = []
+
+    t, r = parse_ping(f'{RESULTS_TCP}/ping_uplink.log')
+    if t:
+        ax_l.plot(t, r, color=C_TCP, linewidth=0.9, alpha=ALPHA_LINE, label='TCP Uplink')
+        tcp_rtts = r
+
+    t, r = parse_ping(f'{RESULTS_UDP}/ping_uplink.log')
+    if t:
+        ax_l.plot(t, r, color=C_UDP, linewidth=0.9, alpha=ALPHA_LINE, label='UDP Uplink')
+        udp_rtts = r
+
+    add_handover_markers(ax_l, hw)
+    style_ax(ax_l, ylabel='RTT (ms)', title='(a) Latency Uplink vs Waktu')
+    add_hw_legend_bottom(fig)
+
+    tcp_avg = float(np.mean(tcp_rtts)) if tcp_rtts else 0.0
+    udp_avg = float(np.mean(udp_rtts)) if udp_rtts else 0.0
+
+    bars = ax_b.bar(['TCP Uplink', 'UDP Uplink'], [tcp_avg, udp_avg],
+                    color=[C_TCP, C_UDP], width=0.5, edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars)
+    style_bar_ax(ax_b, 'Rata-rata Latency / RTT (ms)',
+                 '(b) Rata-rata Latency\nUplink (180 detik)',
+                 ['TCP Uplink', 'UDP Uplink'])
+
+    plt.tight_layout()
+    save_figure(fig, 'image3_latency_uplink')
+
+# ══ IMAGE 4: Latency DOWNLINK ═════════════════════════════════════════════════
+
+def make_image4():
+    hw = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 4 — Latency (RTT) Downlink: TCP vs UDP\n'
+        'Jaringan Satelit LEO Starlink | Durasi 180 detik'
+    )
+
+    tcp_rtts = udp_rtts = []
+
+    t, r = parse_ping(f'{RESULTS_TCP}/ping_downlink.log')
+    if t:
+        ax_l.plot(t, r, color=C_TCP, linewidth=0.9, alpha=ALPHA_LINE, label='TCP Downlink')
+        tcp_rtts = r
+
+    t, r = parse_ping(f'{RESULTS_UDP}/ping_downlink.log')
+    if t:
+        ax_l.plot(t, r, color=C_UDP, linewidth=0.9, alpha=ALPHA_LINE, label='UDP Downlink')
+        udp_rtts = r
+
+    add_handover_markers(ax_l, hw)
+    style_ax(ax_l, ylabel='RTT (ms)', title='(a) Latency Downlink vs Waktu')
+    add_hw_legend_bottom(fig)
+
+    tcp_avg = float(np.mean(tcp_rtts)) if tcp_rtts else 0.0
+    udp_avg = float(np.mean(udp_rtts)) if udp_rtts else 0.0
+
+    bars = ax_b.bar(['TCP Downlink', 'UDP Downlink'], [tcp_avg, udp_avg],
+                    color=[C_TCP, C_UDP], width=0.5, edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars)
+    style_bar_ax(ax_b, 'Rata-rata Latency / RTT (ms)',
+                 '(b) Rata-rata Latency\nDownlink (180 detik)',
+                 ['TCP Downlink', 'UDP Downlink'])
+
+    plt.tight_layout()
+    save_figure(fig, 'image4_latency_downlink')
+
+# ══ IMAGE 5: Packet Loss DOWNLINK ═════════════════════════════════════════════
+
+def make_image5():
+    hw = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 5 — Packet Loss Downlink: TCP vs UDP\n'
+        'Jaringan Satelit LEO Starlink | Durasi 180 detik'
+    )
+
+    tcp_loss = udp_loss = []
+
+    d = load_iperf3(f'{RESULTS_TCP}/tcp_downlink.json')
+    ivs = parse_intervals(d, 'TCP')
+    if ivs and ivs.get('loss_pct'):
+        ax_l.plot(ivs['time'], ivs['loss_pct'], color=C_TCP,
+                  linewidth=LW_MAIN, alpha=ALPHA_LINE,
+                  label='TCP Downlink (retransmit %)')
+        tcp_loss = ivs['loss_pct']
+
+    d = load_iperf3(f'{RESULTS_UDP}/udp_downlink.json')
+    ivs = parse_intervals(d, 'UDP')
+    if ivs and ivs.get('loss_pct'):
+        ax_l.plot(ivs['time'], ivs['loss_pct'], color=C_UDP,
+                  linewidth=LW_MAIN, alpha=ALPHA_LINE,
+                  label='UDP Downlink (loss %)')
+        udp_loss = ivs['loss_pct']
+
+    add_handover_markers(ax_l, hw)
+    style_ax(ax_l, ylabel='Packet Loss (%)', title='(a) Packet Loss Downlink vs Waktu')
+    add_hw_legend_bottom(fig)
+
+    tcp_avg = float(np.mean(tcp_loss)) if tcp_loss else 0.0
+    udp_avg = float(np.mean(udp_loss)) if udp_loss else 0.0
+
+    bars = ax_b.bar(['TCP Downlink', 'UDP Downlink'], [tcp_avg, udp_avg],
+                    color=[C_TCP, C_UDP], width=0.5, edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars, fmt='{:.3f}')
+    style_bar_ax(ax_b, 'Rata-rata Packet Loss (%)',
+                 '(b) Rata-rata Packet Loss\nDownlink (180 detik)',
+                 ['TCP Downlink', 'UDP Downlink'])
+    ax_b.annotate('*TCP: estimasi dari retransmit/paket',
+                  xy=(0.04, 0.96), xycoords='axes fraction',
+                  fontsize=7.5, color='gray', va='top')
+
+    plt.tight_layout()
+    save_figure(fig, 'image5_packetloss_downlink')
+
+# ══ IMAGE 6: Packet Loss UPLINK ═══════════════════════════════════════════════
+
+def make_image6():
+    hw = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 6 — Packet Loss Uplink: TCP vs UDP\n'
+        'Jaringan Satelit LEO Starlink | Durasi 180 detik'
+    )
+
+    tcp_loss = udp_loss = []
+
+    d = load_iperf3(f'{RESULTS_TCP}/tcp_uplink.json')
+    ivs = parse_intervals(d, 'TCP')
+    if ivs and ivs.get('loss_pct'):
+        ax_l.plot(ivs['time'], ivs['loss_pct'], color=C_TCP,
+                  linewidth=LW_MAIN, alpha=ALPHA_LINE,
+                  label='TCP Uplink (retransmit %)')
+        tcp_loss = ivs['loss_pct']
+
+    d = load_iperf3(f'{RESULTS_UDP}/udp_uplink.json')
+    ivs = parse_intervals(d, 'UDP')
+    if ivs and ivs.get('loss_pct'):
+        ax_l.plot(ivs['time'], ivs['loss_pct'], color=C_UDP,
+                  linewidth=LW_MAIN, alpha=ALPHA_LINE,
+                  label='UDP Uplink (loss %)')
+        udp_loss = ivs['loss_pct']
+
+    add_handover_markers(ax_l, hw)
+    style_ax(ax_l, ylabel='Packet Loss (%)', title='(a) Packet Loss Uplink vs Waktu')
+    add_hw_legend_bottom(fig)
+
+    tcp_avg = float(np.mean(tcp_loss)) if tcp_loss else 0.0
+    udp_avg = float(np.mean(udp_loss)) if udp_loss else 0.0
+
+    bars = ax_b.bar(['TCP Uplink', 'UDP Uplink'], [tcp_avg, udp_avg],
+                    color=[C_TCP, C_UDP], width=0.5, edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars, fmt='{:.3f}')
+    style_bar_ax(ax_b, 'Rata-rata Packet Loss (%)',
+                 '(b) Rata-rata Packet Loss\nUplink (180 detik)',
+                 ['TCP Uplink', 'UDP Uplink'])
+    ax_b.annotate('*TCP: estimasi dari retransmit/paket',
+                  xy=(0.04, 0.96), xycoords='axes fraction',
+                  fontsize=7.5, color='gray', va='top')
+
+    plt.tight_layout()
+    save_figure(fig, 'image6_packetloss_uplink')
+
+# ══ IMAGE 7: CWND TCP Uplink vs Downlink ══════════════════════════════════════
+
+def make_image7():
+    hw_up = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    hw_dn = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+
+    # Gabungkan semua event dari kedua arah
+    hw_combined = {k: hw_up.get(k, []) + hw_dn.get(k, [])
+                   for k in ('egress', 'ingress', 'full', 'relay', 'all')}
+
+    fig, ax = plt.subplots(figsize=(13, 6))
+    fig.suptitle(
+        'Image 7 — TCP Congestion Window (CWND): Uplink vs Downlink\n'
+        'Jaringan Satelit LEO Starlink | Durasi 180 detik',
+        fontsize=11, fontweight='bold', y=1.02
+    )
+
+    for filepath, color, label in [
+        (f'{RESULTS_TCP}/cwnd_uplink.log',   C_CWND_UP, 'CWND Uplink'),
+        (f'{RESULTS_TCP}/cwnd_downlink.log', C_CWND_DN, 'CWND Downlink'),
+    ]:
+        times, cwnds = parse_cwnd(filepath)
+        if times:
+            ax.plot(times, cwnds, color=color, linewidth=LW_MAIN,
+                    alpha=ALPHA_LINE, label=label)
+            if len(times) > 5:
+                try:
+                    z = np.polyfit(times, cwnds, 3)
+                    p = np.poly1d(z)
+                    ax.plot(times, p(times), color=color,
+                            linewidth=0.8, linestyle=':', alpha=0.45)
+                except Exception:
+                    pass
+
+    add_handover_markers(ax, hw_combined)
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(integer=True))
+    style_ax(ax, ylabel='CWND (segmen)',
+             title='TCP Congestion Window (CWND) vs Waktu')
+
+    fig.legend(handles=handover_legend_handles(),
+               loc='lower center', ncol=4, fontsize=8.5,
+               frameon=True, edgecolor='#cccccc',
+               bbox_to_anchor=(0.5, -0.10))
+
+    plt.tight_layout()
+    save_figure(fig, 'image7_cwnd')
+
+# ══ Summary ═══════════════════════════════════════════════════════════════════
+
+def print_summary():
+    print('\n' + '═' * 62)
+    print('  RINGKASAN STATISTIK')
+    print('═' * 62)
+
+    for proto in ['TCP', 'UDP']:
+        rdir = RESULTS_TCP if proto == 'TCP' else RESULTS_UDP
+        for direction in ['uplink', 'downlink']:
+            path = f'{rdir}/{proto.lower()}_{direction}.json'
+            data = load_iperf3(path)
+            ivs  = parse_intervals(data, protocol=proto)
+            if not ivs:
+                continue
+            tput = np.array(ivs['throughput_mbps'])
+            print(f'\n  {proto} {direction.capitalize()}:')
+            print(f'    Throughput rata-rata : {tput.mean():.2f} Mbps')
+            print(f'    Min / Max            : {tput.min():.2f} / {tput.max():.2f} Mbps')
+            print(f'    Std deviasi          : {tput.std():.2f} Mbps')
+            if proto == 'TCP':
+                print(f'    Total retransmit     : {sum(ivs["retransmits"])} paket')
+                print(f'    Packet loss (est.)   : {np.mean(ivs["loss_pct"]):.3f}%')
+            if proto == 'UDP':
+                print(f'    Packet loss          : {np.mean(ivs["loss_pct"]):.3f}%')
+                print(f'    Jitter rata-rata     : {np.mean(ivs["jitter_ms"]):.2f} ms')
+
+        hw_up = parse_handover(f'{rdir}/handover_uplink.csv')
+        hw_dn = parse_handover(f'{rdir}/handover_downlink.csv')
+        print(f'\n  Handover ({proto}):')
+        print(f'    Uplink   : {len(hw_up["all"])} total '
+              f'(egress={len(hw_up["egress"])}, ingress={len(hw_up["ingress"])}, '
+              f'full={len(hw_up["full"])}, relay={len(hw_up["relay"])})')
+        print(f'    Downlink : {len(hw_dn["all"])} total '
+              f'(egress={len(hw_dn["egress"])}, ingress={len(hw_dn["ingress"])}, '
+              f'full={len(hw_dn["full"])}, relay={len(hw_dn["relay"])})')
+
+    print('\n' + '═' * 62)
+
+# ══ Main ══════════════════════════════════════════════════════════════════════
+
+def main():
+    print('Membuat 7 visualisasi terpisah...\n')
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+    make_image1()
+    make_image2()
+    make_image3()
+    make_image4()
+    make_image5()
+    make_image6()
+    make_image7()
+
+    print('\nSemua gambar tersimpan di folder results/')
+    print_summary()
+
+
+if __name__ == '__main__':
+    main()
