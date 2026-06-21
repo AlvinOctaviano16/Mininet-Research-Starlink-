@@ -1,25 +1,91 @@
 {
-  "timestamp": 1781505920.6090636,
+  "timestamp": 1782026332.665774,
   "ingress": "s7",
   "egress": "s7",
   "active_route": [
     "s7"
   ],
+  "routing_mode": "bent-pipe",
   "dead_links": [],
-  "dead_ports": [],
+  "dead_ports": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      3,
+      1
+    ],
+    [
+      6,
+      1
+    ],
+    [
+      5,
+      1
+    ],
+    [
+      9,
+      2
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      4,
+      1
+    ],
+    [
+      5,
+      2
+    ],
+    [
+      6,
+      2
+    ],
+    [
+      8,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      4,
+      2
+    ],
+    [
+      8,
+      2
+    ],
+    [
+      9,
+      1
+    ]
+  ],
   "active_nodes": [
-    6,
     1,
-    9,
-    10,
-    5,
-    4,
-    2,
-    11,
-    8,
+    6,
     3,
-    7
+    10,
+    2,
+    8,
+    11,
+    9,
+    7,
+    4,
+    5
   ],
   "handover_transient": false,
-  "handover_type": "INGRESS"
+  "handover_type": null
 }

@@ -22,7 +22,7 @@ def run_live_tracker():
     makassar    = wgs84.latlon(-5.233164,  119.502933)
     gateway_loc = wgs84.latlon(-5.172707,  119.433159)
 
-    json_filename = "mesh_ephemeris_tdsp.json"
+    json_filename = "mesh_ephemeris_dynamic.json"
     tmp_filename  = json_filename + ".tmp"
 
     print("Memulai Pelacakan Satelit Real-Time (Update setiap 1 detik)...")

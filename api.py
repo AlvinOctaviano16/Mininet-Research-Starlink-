@@ -24,7 +24,7 @@ CONTROLLER_STATE_TTL_SECONDS = 5
 
 @app.get("/api/satellites")
 def get_satellites():
-    file_path = "mesh_ephemeris_tdsp.json"
+    file_path = "mesh_ephemeris_dynamic.json"
 
     if os.path.exists(file_path):
         try:
