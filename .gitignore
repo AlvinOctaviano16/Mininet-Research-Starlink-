@@ -21,4 +21,4 @@ node_modules/
 Thumbs.db
 
 #generated file
-.json
+*.json
