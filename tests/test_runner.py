@@ -316,6 +316,17 @@ def run_one_direction(client, server, server_ip, client_ip,
         4. Set stop_event → semua thread berhenti
         5. Join semua thread
         6. Kill iperf3 server
+
+    QTR2 — THREAD SAFETY:
+    Semua thread monitor (run_ping, cwnd_monitor) menggunakan node.popen()
+    yang thread-safe karena membuat subprocess terpisah via mnexec.
+
+    JANGAN gunakan node.cmd() di dalam thread — node.cmd() menggunakan
+    shared stdin/stdout pipe yang TIDAK thread-safe. Pelanggaran akan
+    menyebabkan output corrupt atau deadlock tanpa error yang jelas.
+
+    node.cmd() hanya boleh dipanggil SEBELUM thread.start() atau
+    SETELAH thread.join() selesai (setup/teardown phase).
     """
     suffix = label.lower()
 

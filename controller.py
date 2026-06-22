@@ -111,6 +111,10 @@ class StarlinkController(app_manager.RyuApp):
         self.switch_health[dpid] = time.time()
         self.logger.info(f"Switch Satellites {datapath.id} connected")
 
+        # ── Q10 FIX: Bersihkan stale flows dari sesi sebelumnya ──────────
+        self._clear_flows_on_switch(datapath)
+        self.logger.info(f"🧹 [STARTUP] Stale flows dibersihkan dari s{dpid}")
+
     @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
     @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
     def link_delete_handler(self, ev):
