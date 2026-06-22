@@ -661,8 +661,22 @@ class StarlinkController(app_manager.RyuApp):
                 port_num   = target_num + 2
                 iface_isl  = f"{s_id}-eth{port_num}"
 
+                # ── Q8 FIX: ISL loss tidak bergantung pada elevasi ───────
+                # MASALAH: _compute_link_loss() dipanggil dengan parameter
+                # elevation satelit sumber. Hasilnya kebetulan tetap 0%
+                # karena base_loss=0.0, tapi secara konseptual salah:
+                # ISL laser berjalan di vacuum antar satelit di ketinggian
+                # ~550km — tidak melewati atmosfer sama sekali. Elevation
+                # (sudut satelit terhadap horizon Bumi) hanya relevan
+                # untuk link yang menembus atmosfer (uplink/downlink).
+                #
+                # SOLUSI: Gunakan elevation=90.0 (zenith) sehingga
+                # el_factor = 1/sin(90°) = 1.0 — artinya elevation
+                # tidak punya pengaruh apapun terhadap loss ISL.
+                # Transient loss tetap bisa diinjeksi saat RELAY/FULL
+                # handover karena affected_interface tetap diteruskan.
                 loss_isl = self._compute_link_loss(
-                    0.0, elevation,
+                    0.0, 90.0,
                     is_transient=is_transient, transient_type=hw_type,
                     affected_interface=iface_isl
                 )
@@ -715,12 +729,24 @@ class StarlinkController(app_manager.RyuApp):
                         current_egress_slot = s_id
                     break
 
-            if current_egress_dist is not None:
-                improvement = current_egress_dist - shortest_gw_dist
-                if improvement < self.EGRESS_HYSTERESIS_KM:
-                    best_egress      = current_egress_slot
-                    best_egress_name = self.active_egress_name
-                    shortest_gw_dist = current_egress_dist
+            # ── Q7 FIX: Log warning jika egress aktif hilang dari ephemeris ──
+            # MASALAH: Jika active_egress_name tidak ditemukan di ephemeris
+            # (satelit sudah turun di bawah 25° dan diganti find_satellites),
+            # current_egress_dist tetap None dan hysteresis di-skip diam-diam.
+            # Operator tidak tahu kondisi ini terjadi.
+            #
+            # SOLUSI: Log warning eksplisit saat egress aktif hilang.
+            if current_egress_dist is None:
+                self.logger.warning(
+                    f"⚠ [HYSTERESIS] Egress aktif {self.active_egress_name} "
+                    f"tidak ditemukan di ephemeris — hysteresis di-skip, "
+                    f"egress baru: {best_egress_name}"
+                )
+            elif current_egress_dist - shortest_gw_dist < self.EGRESS_HYSTERESIS_KM:
+            # ─────────────────────────────────────────────────────────────────
+                best_egress      = current_egress_slot
+                best_egress_name = self.active_egress_name
+                shortest_gw_dist = current_egress_dist
 
         if best_ingress:
             self.logger.info(
