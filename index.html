@@ -105,6 +105,20 @@
             letter-spacing: 1px;
         }
 
+        /* ── QCS1: Bent-Pipe Banner ──────────────────────────────── */
+        #bent-pipe-banner {
+            display: none;
+            margin-top: 10px;
+            padding: 7px 10px;
+            background: rgba(255, 200, 0, 0.12);
+            border: 1px solid rgba(255, 200, 0, 0.4);
+            border-radius: 4px;
+            font-size: 10px;
+            color: #ffdd00;
+            text-align: center;
+            letter-spacing: 1px;
+        }
+
         /* ── Handover Panel (kanan atas) ─────────────────────────── */
         #handover-panel {
             position: absolute;
@@ -293,8 +307,16 @@
             <span class="stat-label">Dead Links</span>
             <span class="stat-value yellow" id="stat-dead-links">—</span>
         </div>
+        <div class="stat-row">
+            <span class="stat-label">Routing Mode</span>
+            <span class="stat-value green" id="stat-routing-mode">—</span>
+        </div>
         <div id="ctrl-offline-banner">
             ⚠ CONTROLLER OFFLINE<br>Data Mininet tidak tersedia
+        </div>
+        <!-- QCS1: Banner khusus saat bent-pipe aktif -->
+        <div id="bent-pipe-banner">
+            ⚠ BENT-PIPE MODE AKTIF<br>Single satellite relay — no ISL
         </div>
     </div>
 
@@ -348,7 +370,7 @@
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:#ffee00;height:3px;box-shadow:0 0 4px #ffee00;"></div>
-            <span>Rute ISL Aktif (Dijkstra)</span>
+            <span>Rute ISL Aktif (Dynamic)</span>
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:rgba(255,100,100,0.4);"></div>
@@ -410,7 +432,6 @@
     );
 
     // ── Shared Label Style ───────────────────────────────────────
-    // [FIX 1] Label background lebih solid dan opaque agar teks mudah dibaca
     const LABEL_BG       = new Cesium.Color(0, 0.04, 0.1, 0.82);
     const LABEL_BG_RELAY = new Cesium.Color(0.08, 0.07, 0, 0.88);
     const LABEL_PAD      = new Cesium.Cartesian2(12, 7);
@@ -454,11 +475,23 @@
     let deadLinks    = [];
     let deadPorts    = [];
     let ctrlOnline   = false;
+    let routingMode  = 'multi-hop';
+
+    // ── QH1 FIX: Guard flag untuk mencegah concurrent fetchAPI ───
+    // MASALAH LAMA: setInterval(fetchAPI, 1000) tidak peduli apakah
+    // eksekusi sebelumnya sudah selesai. Jika fetch + render > 1 detik,
+    // dua instance fetchAPI berjalan bersamaan dan clearEntities()
+    // dipanggil dua kali → entity orphan atau double render di CesiumJS.
+    //
+    // SOLUSI: Flag isFetching memastikan hanya satu instance yang
+    // berjalan di satu waktu. Interval berikutnya dijadwalkan via
+    // setTimeout rekursif di akhir fetchAPI — setelah eksekusi selesai.
+    let isFetching = false;
+    // ─────────────────────────────────────────────────────────────
 
     // ── Color helpers ─────────────────────────────────────────────
     const COL_INGRESS    = Cesium.Color.fromCssColorString('#ff3333');
     const COL_EGRESS     = Cesium.Color.fromCssColorString('#ff8800');
-    // [FIX 3] Warna khusus relay (satelit tengah dalam rute multi-hop)
     const COL_RELAY      = Cesium.Color.fromCssColorString('#ffee00');
     const COL_IDLE       = Cesium.Color.fromCssColorString('#888888');
     const COL_SIG_USER   = Cesium.Color.fromCssColorString('#ff3333').withAlpha(0.9);
@@ -466,6 +499,14 @@
     const COL_ISL_IDLE   = Cesium.Color.fromCssColorString('#ff4444').withAlpha(0.25);
     const COL_ISL_ACTIVE = Cesium.Color.fromCssColorString('#ffee00').withAlpha(0.95);
     const COL_ISL_DEAD   = Cesium.Color.fromCssColorString('#ff0000').withAlpha(0.85);
+
+    // ── QH3 FIX: ISL threshold disesuaikan dengan controller ─────
+    // MASALAH LAMA: HTML pakai 2000km, controller pakai 2500km.
+    // Link 2000-2500km bisa dipakai routing tapi tidak divisualisasikan
+    // → rute aktif tidak muncul glow kuning di peta.
+    // SOLUSI: Samakan threshold dengan nilai di controller.py
+    const ISL_MAX_DISTANCE_KM = 2500;
+    // ─────────────────────────────────────────────────────────────
 
     // ── Remove helpers ────────────────────────────────────────────
     function clearEntities(arr) {
@@ -504,8 +545,7 @@
         });
     }
 
-    // ── ISL aktif (Dijkstra path) ─────────────────────────────────
-    // [FIX 3] Dibuat bercahaya tebal seperti sinyal user/gateway
+    // ── ISL aktif (rute Dynamic Routing) ─────────────────────────
     function makeActiveIslLine(posA, posB) {
         return viewer.entities.add({
             polyline: {
@@ -541,21 +581,43 @@
 
     // ── Update UI teks ────────────────────────────────────────────
     function updateControllerOfflineUI() {
-        document.getElementById('connection-dot').className = 'offline';
-        document.getElementById('panel-title').textContent  = 'Controller Offline';
-        document.getElementById('ctrl-offline-banner').style.display = 'block';
-        document.getElementById('source-badge').className   = 'offline';
-        document.getElementById('source-badge').textContent = 'CTRL OFFLINE';
-        document.getElementById('stat-status').textContent  = '⚠ Controller tidak aktif';
-        document.getElementById('stat-status').className    = 'stat-value red';
+        document.getElementById('connection-dot').className             = 'offline';
+        document.getElementById('panel-title').textContent              = 'Controller Offline';
+        document.getElementById('ctrl-offline-banner').style.display    = 'block';
+        document.getElementById('bent-pipe-banner').style.display       = 'none';
+        document.getElementById('source-badge').className               = 'offline';
+        document.getElementById('source-badge').textContent             = 'CTRL OFFLINE';
+        document.getElementById('stat-status').textContent              = '⚠ Controller tidak aktif';
+        document.getElementById('stat-status').className                = 'stat-value red';
+        document.getElementById('stat-routing-mode').textContent        = '—';
+        document.getElementById('stat-routing-mode').className          = 'stat-value dim';
     }
 
-    function updateControllerOnlineUI() {
-        document.getElementById('connection-dot').className = '';
-        document.getElementById('panel-title').textContent  = 'Radar Aktif';
+    function updateControllerOnlineUI(mode) {
+        document.getElementById('connection-dot').className          = '';
+        document.getElementById('panel-title').textContent           = 'Radar Aktif';
         document.getElementById('ctrl-offline-banner').style.display = 'none';
-        document.getElementById('source-badge').className   = 'live';
-        document.getElementById('source-badge').textContent = 'CTRL LIVE';
+        document.getElementById('source-badge').className            = 'live';
+        document.getElementById('source-badge').textContent          = 'CTRL LIVE';
+
+        // ── QCS1: Tampilkan bent-pipe banner dan routing mode ─────
+        const routingModeEl = document.getElementById('stat-routing-mode');
+        const bentPipeBanner = document.getElementById('bent-pipe-banner');
+
+        if (mode === 'bent-pipe') {
+            bentPipeBanner.style.display    = 'block';
+            routingModeEl.textContent       = 'BENT-PIPE';
+            routingModeEl.className         = 'stat-value yellow';
+        } else if (mode === 'no-satellite') {
+            bentPipeBanner.style.display    = 'none';
+            routingModeEl.textContent       = 'NO SATELLITE';
+            routingModeEl.className         = 'stat-value red';
+        } else {
+            bentPipeBanner.style.display    = 'none';
+            routingModeEl.textContent       = 'MULTI-HOP';
+            routingModeEl.className         = 'stat-value green';
+        }
+        // ─────────────────────────────────────────────────────────
     }
 
     // ── Hitung total ISL delay dari rute aktif ────────────────────
@@ -574,6 +636,14 @@
 
     // ── Main update function ───────────────────────────────────────
     async function fetchAPI() {
+        // ── QH1 FIX: Cegah eksekusi concurrent ───────────────────
+        // Jika fetchAPI sebelumnya belum selesai, skip tick ini.
+        // Mencegah clearEntities() dipanggil dua kali bersamaan
+        // yang menyebabkan entity orphan di CesiumJS.
+        if (isFetching) return;
+        isFetching = true;
+        // ─────────────────────────────────────────────────────────
+
         try {
             const [satRes, stateRes] = await Promise.all([
                 fetch('http://127.0.0.1:8080/api/satellites'),
@@ -604,6 +674,7 @@
                 activeRoute = [];
                 deadLinks   = [];
                 deadPorts   = [];
+                routingMode = 'multi-hop';
                 updateControllerOfflineUI();
                 document.getElementById('stat-ingress').textContent    = '—';
                 document.getElementById('stat-egress').textContent     = '—';
@@ -615,12 +686,31 @@
                 document.getElementById('hw-dead-row').style.display   = 'none';
             } else {
                 ctrlOnline  = true;
-                ingressId   = stateData.ingress      || null;
-                egressId    = stateData.egress       || null;
-                activeRoute = stateData.active_route || [];
-                deadLinks   = stateData.dead_links   || [];
-                deadPorts   = stateData.dead_ports   || [];
-                updateControllerOnlineUI();
+                ingressId   = stateData.ingress       || null;
+                egressId    = stateData.egress        || null;
+                activeRoute = stateData.active_route  || [];
+                deadLinks   = stateData.dead_links    || [];
+                deadPorts   = stateData.dead_ports    || [];
+                routingMode = stateData.routing_mode  || 'multi-hop';
+
+                if (stateData.state_stale) {
+                    console.warn('[STALE] Controller state lebih lama dari ephemeris — skip routing data');
+                    ingressId   = null;
+                    egressId    = null;
+                    activeRoute = [];
+                }
+
+                if (ingressId && !sats[ingressId]) {
+                    console.warn(`[STALE] Ingress ${ingressId} tidak ada di satellites — skip render`);
+                    ingressId = null;
+                }
+                if (egressId && !sats[egressId]) {
+                    console.warn(`[STALE] Egress ${egressId} tidak ada di satellites — skip render`);
+                    egressId = null;
+                }
+                activeRoute = activeRoute.filter(id => sats[id]);
+
+                updateControllerOnlineUI(routingMode);
 
                 const statusEl = document.getElementById('stat-status');
                 statusEl.textContent = `Online — ${count} satelit`;
@@ -638,7 +728,7 @@
 
                 document.getElementById('stat-dead-links').textContent =
                     deadLinks.length > 0
-                        ? `${deadLinks.length} link putus`
+                        ? `${deadLinks.length / 2} link putus`
                         : 'Semua normal';
 
                 if (ingressId && sats[ingressId]) {
@@ -656,33 +746,50 @@
                         `Jarak ke GW: <span class="hl-white">${egTraj.distance_gw_km.toFixed(2)} km</span>`;
                 }
 
-                if (activeRoute.length > 0) {
+                // ── QCS1: Tampilkan label bent-pipe di panel route ─
+                if (routingMode === 'bent-pipe') {
+                    document.getElementById('hw-route').innerHTML =
+                        `<span class="hl-yellow">⚠ BENT-PIPE</span> ` +
+                        `<span class="hl-dim">— single satellite relay</span>`;
+                    document.getElementById('hw-delay').textContent = 'Direct relay — no ISL';
+                } else if (activeRoute.length > 0) {
                     const routeNames = activeRoute.map(id =>
                         sats[id]
                             ? `<span class="${id === ingressId ? 'hl-red' : id === egressId ? 'hl-orange' : 'hl-yellow'}">${sats[id].name}</span>`
                             : id
                     );
                     document.getElementById('hw-route').innerHTML = routeNames.join(' → ');
-                } else if (ingressId === egressId && ingressId) {
-                    document.getElementById('hw-route').innerHTML =
-                        `<span class="hl-red">${sats[ingressId]?.name || ingressId}</span> <span class="hl-dim">(Bent-Pipe)</span>`;
+                    const totalDelayMs = calcRouteTotalDelay(sats, activeRoute);
+                    document.getElementById('hw-delay').textContent =
+                        totalDelayMs > 0
+                            ? `${totalDelayMs.toFixed(2)} ms  ISL delay`
+                            : '— ms ISL delay';
                 } else {
                     document.getElementById('hw-route').textContent = '—';
+                    document.getElementById('hw-delay').textContent = '— ms ISL delay';
                 }
+                // ─────────────────────────────────────────────────
 
-                const totalDelayMs = calcRouteTotalDelay(sats, activeRoute);
-                document.getElementById('hw-delay').textContent =
-                    totalDelayMs > 0 ? `${totalDelayMs.toFixed(2)} ms  ISL delay` : '— ms ISL delay';
+                // ── QH4 FIX: Deduplikasi dead links sebelum render ─
+                // MASALAH LAMA: dead_links disimpan dua arah di controller
+                // [["s1","s2"], ["s2","s1"]] → makeDeadIslLine dipanggil 2x
+                // di posisi yang sama → garis double render.
+                // SOLUSI: Filter hanya pasangan unik (a < b secara lexical).
+                const uniqueDeadLinks = deadLinks.filter(([a, b]) => a < b);
+                // ─────────────────────────────────────────────────
 
-                if (deadLinks.length > 0) {
+                if (uniqueDeadLinks.length > 0) {
                     document.getElementById('hw-dead-row').style.display = 'flex';
                     document.getElementById('hw-dead').innerHTML =
-                        deadLinks.map(([a, b]) =>
+                        uniqueDeadLinks.map(([a, b]) =>
                             `<span class="hl-red">${a}</span>↔<span class="hl-red">${b}</span>`
                         ).join(', ');
                 } else {
                     document.getElementById('hw-dead-row').style.display = 'none';
                 }
+
+                // Update deadLinks ke versi deduplikasi untuk render di bawah
+                deadLinks = uniqueDeadLinks;
             }
 
             // ── Remove old dynamic entities ──────────────────────
@@ -690,7 +797,7 @@
             clearEntities(signalEntities);
             clearEntities(islEntities);
 
-            // ── [FIX 3] Buat set relay (node tengah dalam rute, bukan ingress/egress) ──
+            // ── Buat set relay ────────────────────────────────────
             const relaySet = new Set();
             if (ctrlOnline && activeRoute.length > 2) {
                 for (let i = 1; i < activeRoute.length - 1; i++) {
@@ -711,7 +818,6 @@
                 const satPos = Cesium.Cartesian3.fromDegrees(lon, lat, alt_meters);
                 posMap[s_id] = satPos;
 
-                // ── [FIX 3] Tentukan role: ingress / egress / relay / idle
                 const isIngress = ctrlOnline && s_id === ingressId;
                 const isEgress  = ctrlOnline && s_id === egressId;
                 const isRelay   = ctrlOnline && relaySet.has(s_id);
@@ -722,11 +828,9 @@
                 else if (isRelay)  { dotColor = COL_RELAY;   dotSize = 11; }
                 else               { dotColor = COL_IDLE;    dotSize = 7;  }
 
-                // ── [FIX 1 & 2] Label: lebih besar, terbaca, format "s1 (STARLINK-XXXX)" ──
                 let labelText, labelColor, labelBg;
 
                 if (isIngress) {
-                    // Format: "● s1 (STARLINK-XXXX)\n elev°  [INGRESS]"
                     labelText  = `● ${s_id} (${sat.name})\n${elev}°  [INGRESS]`;
                     labelColor = Cesium.Color.fromCssColorString('#ff6666');
                     labelBg    = new Cesium.Color(0.2, 0, 0, 0.88);
@@ -735,12 +839,10 @@
                     labelColor = Cesium.Color.fromCssColorString('#ffbb55');
                     labelBg    = new Cesium.Color(0.15, 0.06, 0, 0.88);
                 } else if (isRelay) {
-                    // [FIX 3] Relay tampil kuning dengan tag [RELAY]
                     labelText  = `◆ ${s_id} (${sat.name})\n${elev}°  [RELAY]`;
                     labelColor = Cesium.Color.fromCssColorString('#ffee44');
                     labelBg    = LABEL_BG_RELAY;
                 } else {
-                    // Idle: format sederhana tapi tetap mencantumkan nama satelit
                     labelText  = `${s_id} (${sat.name})\n${elev}°`;
                     labelColor = Cesium.Color.fromCssColorString('#cccccc');
                     labelBg    = LABEL_BG;
@@ -756,7 +858,6 @@
                         outlineWidth: isIngress || isEgress || isRelay ? 2.0 : 1.5
                     },
                     label: {
-                        // [FIX 1] Font lebih besar dan bold, outline lebih tebal
                         text:              labelText,
                         font:              isIngress || isEgress || isRelay
                                                ? 'bold 11pt monospace'
@@ -771,14 +872,13 @@
                         verticalOrigin:    Cesium.VerticalOrigin.CENTER,
                         horizontalOrigin:  Cesium.HorizontalOrigin.LEFT,
                         pixelOffset:       new Cesium.Cartesian2(18, 0),
-                        // [FIX 1] Scale lebih besar pada satelit aktif agar lebih nampak
                         scale:             isIngress || isEgress || isRelay ? 1.05 : 0.95
                     }
                 });
                 satelliteEntities.push(satEntity);
             }
 
-            // ── Garis Sinyal (hanya tampil jika controller online) ──
+            // ── Garis Sinyal ──────────────────────────────────────
             if (ctrlOnline) {
                 if (ingressId && posMap[ingressId]) {
                     signalEntities.push(makeSignalLine(userPos, posMap[ingressId], COL_SIG_USER, 5.0));
@@ -788,7 +888,7 @@
                 }
             }
 
-            // ── ISL idle (semua link yang valid, kecuali dead) ────
+            // ── ISL idle ──────────────────────────────────────────
             const ids     = Object.keys(posMap);
             const deadSet = new Set(deadLinks.map(([a, b]) => `${a}:${b}`));
 
@@ -796,7 +896,10 @@
                 for (let j = i + 1; j < ids.length; j++) {
                     const a = ids[i], b = ids[j];
                     const dist = sats[a].trajectory[0].isl_distance_km[b];
-                    if (!dist || dist >= 2000) continue;
+
+                    // ── QH3 FIX: Gunakan ISL_MAX_DISTANCE_KM (2500) ──────
+                    if (!dist || dist >= ISL_MAX_DISTANCE_KM) continue;
+                    // ─────────────────────────────────────────────────────
 
                     const isDead = deadSet.has(`${a}:${b}`) || deadSet.has(`${b}:${a}`);
                     if (isDead) continue;
@@ -804,7 +907,7 @@
                 }
             }
 
-            // ── [FIX 3] Rute ISL aktif hasil Dijkstra — glow tebal ─
+            // ── Rute ISL aktif ────────────────────────────────────
             if (ctrlOnline && activeRoute.length >= 2) {
                 for (let i = 0; i < activeRoute.length - 1; i++) {
                     const a = activeRoute[i], b = activeRoute[i + 1];
@@ -814,7 +917,7 @@
                 }
             }
 
-            // ── Dead links (garis merah putus-putus) ──────────────
+            // ── Dead links (sudah deduplikasi di atas) ────────────
             if (ctrlOnline && deadLinks.length > 0) {
                 for (const [a, b] of deadLinks) {
                     if (posMap[a] && posMap[b]) {
@@ -827,11 +930,25 @@
             document.getElementById('stat-status').textContent = 'Radar Offline / Error API';
             document.getElementById('stat-status').className   = 'stat-value red';
             console.error('API Error:', error);
+        } finally {
+            // ── QH1 FIX: Lepas guard, jadwalkan tick berikutnya ──
+            // finally memastikan isFetching selalu di-reset meski ada error,
+            // sehingga sistem tidak stuck dan berhenti polling.
+            // setTimeout rekursif menjamin tidak ada overlap — tick berikutnya
+            // baru dimulai 1000ms SETELAH tick ini selesai sepenuhnya.
+            isFetching = false;
+            setTimeout(fetchAPI, 1000);
+            // ─────────────────────────────────────────────────────
         }
     }
 
-    setInterval(fetchAPI, 1000);
+    // ── QH1 FIX: Mulai dengan satu panggilan langsung ────────────
+    // SEBELUM: setInterval(fetchAPI, 1000) + fetchAPI()
+    //   → dua panggilan tidak terkoordinasi, bisa overlap
+    // SESUDAH: fetchAPI() tunggal, lalu setTimeout rekursif di dalam
+    //   → dijamin sequential, tidak pernah overlap
     fetchAPI();
+    // ─────────────────────────────────────────────────────────────
 </script>
 </body>
 </html>

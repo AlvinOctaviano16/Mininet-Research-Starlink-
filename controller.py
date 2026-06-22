@@ -112,6 +112,7 @@ class StarlinkController(app_manager.RyuApp):
         self.logger.info(f"Switch Satellites {datapath.id} connected")
 
     @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
+    @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
     def link_delete_handler(self, ev):
         """Telinga untuk mendengarkan jika ada kabel laser antar-satelit yang putus"""
         src = ev.link.src.dpid
@@ -130,6 +131,41 @@ class StarlinkController(app_manager.RyuApp):
         if self.G.has_edge(node_src, node_dst):
             self.G.remove_edge(node_src, node_dst)
             self.logger.info(f"🛠️ [SELF-HEALING] Jalur s{src}-s{dst} dicoret dari peta rute.")
+
+    @set_ev_cls(event.EventLinkAdd, MAIN_DISPATCHER)
+    def link_add_handler(self, ev):
+        """Telinga untuk mendengarkan jika ada kabel laser antar-satelit yang pulih.
+
+        MASALAH LAMA:
+          Handler ini tidak ada sama sekali. Sekali link masuk ke dead_links,
+          tidak pernah dihapus — meski link sudah up kembali di Mininet.
+          Akibatnya panel Dead Links di website menumpuk terus dan
+          update_network_graph() tidak pernah menambahkan edge kembali ke graf.
+
+        SOLUSI:
+          Tangkap EventLinkAdd dari LLDP discovery. Hapus pasangan link dari
+          dead_links dan paksa handover agar rute dihitung ulang dengan
+          mempertimbangkan link yang baru pulih.
+        """
+        src = ev.link.src.dpid
+        dst = ev.link.dst.dpid
+
+        if src in [10, 11] or dst in [10, 11]:
+            return
+
+        node_src = f"s{src}"
+        node_dst = f"s{dst}"
+
+        recovered = False
+        if (node_src, node_dst) in self.dead_links:
+            self.dead_links.discard((node_src, node_dst))
+            self.dead_links.discard((node_dst, node_src))
+            recovered = True
+
+        if recovered:
+            self.logger.info(
+                f"✅ [RADAR LLDP] RECOVERY: Link Laser s{src} <---> s{dst} PULIH!")
+            self.force_handover = True
 
     @set_ev_cls(event.EventSwitchLeave, MAIN_DISPATCHER)
     def switch_leave_handler(self, ev):
@@ -281,6 +317,27 @@ class StarlinkController(app_manager.RyuApp):
             self.update_network_graph()
 
             ingress_sat, ingress_name, egress_sat, egress_name = self.calculate_handover_points()
+
+            all_sat_names = {
+                data['name']
+                for data in self.ephemeris_data['satellites'].values()
+            }
+
+            if self.active_ingress_name and self.active_ingress_name not in all_sat_names:
+                self.logger.warning(
+                    f"⚠ [STALE] Ingress aktif {self.active_ingress_name} "
+                    f"sudah tidak ada di ephemeris — paksa handover"
+                )
+                self.active_ingress_name = None
+                self.force_handover = True
+
+            if self.active_egress_name and self.active_egress_name not in all_sat_names:
+                self.logger.warning(
+                    f"⚠ [STALE] Egress aktif {self.active_egress_name} "
+                    f"sudah tidak ada di ephemeris — paksa handover"
+                )
+                self.active_egress_name = None
+                self.force_handover = True
 
             # ── QCS1 FIX [TAMBAHAN BARU]: Deteksi kondisi bent-pipe ──────────
             # Bent-pipe terjadi ketika ingress == egress, artinya hanya ada

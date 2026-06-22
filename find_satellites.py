@@ -45,6 +45,11 @@ def run_live_tracker():
             visible_sats = []
 
             # 1. Pindai seluruh satelit dan hitung metrik (Elevasi & Jarak)
+            MIN_ALTITUDE_KM = 400
+            MAX_ALTITUDE_KM = 700
+            # ──────────────────────────────────────────────────────────────
+
+            # 1. Pindai seluruh satelit dan hitung metrik (Elevasi & Jarak)
             for sat in satellites:
                 if 'STARLINK' not in sat.name:
                     continue
@@ -53,6 +58,25 @@ def run_live_tracker():
                 alt_u, _, dist_user = diff_user.at(skyfield_t).altaz()
 
                 if alt_u.degrees >= 25.0:
+                    # ── FIX: Validasi altitude orbital ───────────────────
+                    # MASALAH: Beberapa "STARLINK-*" di TLE Celestrak adalah
+                    # satelit DTC, eksperimen, atau yang sudah deorbit dengan
+                    # TLE basi. SGP4 menghasilkan altitude extreme (15000+ km)
+                    # yang membuat Cesium render marker di luar angkasa dan
+                    # garis ingress menunjuk ke "langit".
+                    #
+                    # SOLUSI: Cek altitude subpoint sebelum menerima satelit.
+                    # Skip jika di luar range LEO Starlink standar.
+                    subpoint = sat.at(skyfield_t).subpoint()
+                    alt_km   = subpoint.elevation.km
+
+                    if not (MIN_ALTITUDE_KM <= alt_km <= MAX_ALTITUDE_KM):
+                        print(f"   [FILTER] {sat.name} ditolak — "
+                            f"altitude {alt_km:.0f} km di luar range "
+                            f"{MIN_ALTITUDE_KM}-{MAX_ALTITUDE_KM} km")
+                        continue
+                    # ────────────────────────────────────────────────────
+
                     visible_sats.append({
                         'sat':       sat,
                         'name':      sat.name,
