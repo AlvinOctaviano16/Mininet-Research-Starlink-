@@ -6,6 +6,8 @@ import json
 import os
 import time
 
+SLOT_STATE_FILE = "slot_assignment_state.json"
+
 def run_live_tracker():
     print("Mendownload Data TLE Starlink terbaru dari CelesTrak...")
     ts = load.timescale()
@@ -29,7 +31,18 @@ def run_live_tracker():
     print("Tekan Ctrl+C untuk menghentikan program.\n")
     print("-" * 55)
 
-    slot_assignment = {}   # {s_id: sat_name} — PERSISTEN
+    slot_assignment = {}
+    try:
+        with open(SLOT_STATE_FILE, 'r') as f:
+            saved = json.load(f)
+        if isinstance(saved, dict):
+            slot_assignment = saved
+            print(f"   [SLOT] State lama di-restore: {len(saved)} slot dari {SLOT_STATE_FILE}")
+            for s_id, name in sorted(saved.items()):
+                print(f"          {s_id} ← {name}")
+    except (FileNotFoundError, json.JSONDecodeError):
+        print(f"   [SLOT] Tidak ada state lama — mulai dari kosong")
+    # ─────────────────────────────────────────────────────────────
     
     # --- KONFIGURASI PREEMPTION / HYSTERESIS ---
     # Satelit baru hanya bisa menggusur satelit lama jika elevasinya 
@@ -194,6 +207,17 @@ def run_live_tracker():
             with open(tmp_filename, 'w') as f:
                 json.dump(ephemeris_db, f, indent=4)
             os.replace(tmp_filename, json_filename)
+
+            # ── QF1 FIX: Simpan slot_assignment ke file ─────────
+            # Atomic write agar controller tidak baca file setengah jadi.
+            try:
+                slot_tmp = SLOT_STATE_FILE + ".tmp"
+                with open(slot_tmp, 'w') as f:
+                    json.dump(slot_assignment, f)
+                os.replace(slot_tmp, SLOT_STATE_FILE)
+            except Exception as e:
+                print(f"   [SLOT] Gagal simpan state: {e}")
+            # ────────────────────────────────────────────────────
 
             time.sleep(1)
 

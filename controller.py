@@ -285,28 +285,39 @@ class StarlinkController(app_manager.RyuApp):
             json.dump(state, f, indent=2)
         os.replace(tmp, "controller_state.json")
 
-    def _simulation_loop(self):
-        """
-        Jantung dari Dynamic Routing dengan Make-Before-Break handover.
-        """
-        hub.sleep(5)
-        self.logger.info("+++ Starting Reactive Simulation Loop (Make-Before-Break)... +++")
-
-        last_mod_time = 0
+    # ── QF2 FIX: Track timestamp_wita, bukan file mtime ─────
+        # MASALAH: os.path.getmtime() punya resolusi 1 detik di ext4.
+        # Jika find_satellites.py menulis dua kali dalam 1 detik,
+        # mtime sama → controller skip update → data stale.
+        #
+        # SOLUSI: Bandingkan field timestamp_wita di dalam JSON.
+        # Field ini berubah setiap detik (format HH:MM:SS) dan
+        # dijamin unik per iterasi find_satellites.py.
+        last_timestamp_wita = None
+        # ─────────────────────────────────────────────────────────
         tick = 0
 
         while True:
+            # 1. Cek apakah file ada dan sudah diperbarui
             try:
                 current_mod_time = os.path.getmtime('mesh_ephemeris_dynamic.json')
             except OSError:
                 hub.sleep(1)
                 continue
 
-            if current_mod_time == last_mod_time and not self.force_handover:
-                hub.sleep(0.5)
-                continue
-
-            last_mod_time = current_mod_time
+            # Quick check: jika file tidak berubah sama sekali, skip
+            # Ini menghindari baca file setiap 0.5 detik saat idle
+            if not self.force_handover:
+                try:
+                    with open('mesh_ephemeris_dynamic.json', 'r') as f:
+                        peek = json.load(f)
+                    current_wita = peek.get('timestamp_wita')
+                    if current_wita == last_timestamp_wita:
+                        hub.sleep(0.5)
+                        continue
+                except (OSError, json.JSONDecodeError):
+                    hub.sleep(0.5)
+                    continue
             self.logger.info(f"--- [Mendeteksi Perubahan Posisi Satelit - Tick {tick}] ---")
 
             self.ephemeris_data = self.load_ephemeris()
@@ -318,6 +329,9 @@ class StarlinkController(app_manager.RyuApp):
                 continue
 
             self.current_step_index = 0
+            # ── QF2 FIX: Simpan timestamp untuk perbandingan berikutnya ──
+            last_timestamp_wita = self.ephemeris_data.get('timestamp_wita')
+            # ─────────────────────────────────────────────────────────────
             self.update_network_graph()
 
             ingress_sat, ingress_name, egress_sat, egress_name = self.calculate_handover_points()
