@@ -273,12 +273,176 @@
             color: #ff4444;
             border: 1px solid rgba(255,50,50,0.3);
         }
+
+        /* ── Camera Control Buttons ─────────────────────────────── */
+        #camera-controls {
+            position: absolute;
+            bottom: 60px; right: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            pointer-events: auto;
+            z-index: 20;
+        }
+
+        .cam-btn {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 10px;
+            letter-spacing: 1px;
+            padding: 6px 12px;
+            border-radius: 4px;
+            border: 1px solid rgba(0,255,204,0.3);
+            background: rgba(0,10,20,0.85);
+            color: #00ffcc;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .cam-btn:hover {
+            background: rgba(0,255,204,0.15);
+            border-color: rgba(0,255,204,0.6);
+        }
+
+        .cam-btn.active {
+            background: rgba(0,255,204,0.2);
+            border-color: #00ffcc;
+            color: #ffffff;
+        }
+
+        /* ── Satellite Info Popup ────────────────────────────────── */
+        #sat-info-popup {
+            display: none;
+            position: absolute;
+            bottom: 60px; left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(135deg, rgba(0,10,20,0.95), rgba(0,30,60,0.92));
+            border: 1px solid rgba(0,255,204,0.4);
+            border-radius: 6px;
+            padding: 12px 16px;
+            pointer-events: auto;
+            z-index: 20;
+            min-width: 280px;
+            font-size: 11px;
+        }
+
+        #sat-info-popup h4 {
+            font-family: 'Orbitron', monospace;
+            font-size: 10px;
+            color: #00ffcc;
+            letter-spacing: 2px;
+            margin-bottom: 8px;
+        }
+
+        #sat-info-popup .info-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 3px 0;
+            color: #ccc;
+        }
+
+        #sat-info-popup .info-val { color: #fff; font-weight: bold; }
+
+        #sat-info-close {
+            position: absolute;
+            top: 6px; right: 10px;
+            color: #666;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        #sat-info-close:hover { color: #ff4444; }
+
+        /* ── HTML Label Overlay (Glass Effect) ──────────────────── */
+        #label-overlay {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            pointer-events: none;
+            z-index: 5;
+            overflow: hidden;
+        }
+
+        .sat-label {
+            position: absolute;
+            transform: translate(-50%, -130%);
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px) saturate(140%);
+            -webkit-backdrop-filter: blur(12px) saturate(140%);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 10px;
+            color: #ffffff;
+            white-space: nowrap;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            pointer-events: auto;
+            cursor: pointer;
+            transition: transform 0.15s, border-color 0.15s;
+        }
+
+        .sat-label:hover {
+            transform: translate(-50%, -130%) scale(1.05);
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+
+        .sat-label .sat-id   { font-weight: bold; }
+        .sat-label .sat-elev { opacity: 0.85; margin-left: 4px; }
+        .sat-label .sat-role { display: block; font-size: 8px; opacity: 0.9; margin-top: 1px; }
+
+        .sat-label.ingress {
+            background: rgba(255, 60, 60, 0.18);
+            border-color: rgba(255, 100, 100, 0.45);
+        }
+        .sat-label.ingress .sat-id { color: #ff6666; }
+        .sat-label.ingress .sat-role { color: #ff8888; }
+
+        .sat-label.egress {
+            background: rgba(255, 140, 0, 0.18);
+            border-color: rgba(255, 180, 80, 0.45);
+        }
+        .sat-label.egress .sat-id { color: #ffbb55; }
+        .sat-label.egress .sat-role { color: #ffcc77; }
+
+        .sat-label.relay {
+            background: rgba(255, 230, 0, 0.15);
+            border-color: rgba(255, 230, 80, 0.45);
+        }
+        .sat-label.relay .sat-id { color: #ffee44; }
+        .sat-label.relay .sat-role { color: #ffee66; }
+
+        .ground-label {
+            position: absolute;
+            transform: translate(-50%, 0);
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px) saturate(140%);
+            -webkit-backdrop-filter: blur(12px) saturate(140%);
+            border-radius: 5px;
+            padding: 3px 9px;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 10px;
+            font-weight: bold;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            pointer-events: none;
+        }
+
+        .ground-label.user {
+            color: #66ff88;
+            border: 1px solid rgba(100, 255, 130, 0.4);
+        }
+
+        .ground-label.gateway {
+            color: #ffbb55;
+            border: 1px solid rgba(255, 180, 80, 0.4);
+        }
     </style>
 </head>
 <body>
 
 <div id="cesiumContainer"></div>
-
+<div id="label-overlay"></div>
 <div id="hud">
     <!-- Status Panel -->
     <div id="status-panel">
@@ -373,8 +537,8 @@
             <span>Rute ISL Aktif (Dynamic)</span>
         </div>
         <div class="legend-item">
-            <div class="legend-line" style="background:rgba(255,100,100,0.4);"></div>
-            <span>ISL Idle</span>
+            <div class="legend-line" style="background:rgba(68,170,255,0.55);height:2px;"></div>
+            <span>ISL Aktif (3 Laser)</span>
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:#ff0000;height:2px;border-top:2px dashed #ff0000;"></div>
@@ -385,6 +549,27 @@
     <!-- Source badge & Tick -->
     <div id="source-badge" class="offline">CTRL OFFLINE</div>
     <div id="tick-badge">TICK <span id="tick-num">0</span></div>
+
+    <!-- Camera Controls -->
+    <div id="camera-controls">
+        <button class="cam-btn" id="btn-free-cam" onclick="toggleFreeCam()">🔓 FREE CAM</button>
+        <button class="cam-btn" id="btn-reset-cam" onclick="resetCamera()">🏠 RESET VIEW</button>
+        <button class="cam-btn" id="btn-deselect" onclick="deselectSatellite()" style="display:none;">✕ DESELECT</button>
+    </div>
+
+    <!-- Satellite Info Popup -->
+    <div id="sat-info-popup">
+        <span id="sat-info-close" onclick="deselectSatellite()">✕</span>
+        <h4 id="sat-info-title">SATELLITE INFO</h4>
+        <div class="info-row"><span>Slot</span><span class="info-val" id="si-slot">—</span></div>
+        <div class="info-row"><span>Nama</span><span class="info-val" id="si-name">—</span></div>
+        <div class="info-row"><span>Elevasi</span><span class="info-val" id="si-elev">—</span></div>
+        <div class="info-row"><span>Altitude</span><span class="info-val" id="si-alt">—</span></div>
+        <div class="info-row"><span>Jarak User</span><span class="info-val" id="si-dist-user">—</span></div>
+        <div class="info-row"><span>Jarak GW</span><span class="info-val" id="si-dist-gw">—</span></div>
+        <div class="info-row"><span>ISL Aktif</span><span class="info-val" id="si-isl-count">—</span></div>
+        <div class="info-row"><span>Peran</span><span class="info-val" id="si-role">—</span></div>
+    </div>
 </div>
 
 <script>
@@ -438,31 +623,16 @@
 
     // ── Static Markers ───────────────────────────────────────────
     viewer.entities.add({
+        id: 'user_terminal',
         position: userPos,
-        point: { pixelSize: 12, color: Cesium.Color.LIME, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
-        label: {
-            text: 'User Terminal', font: 'bold 12pt sans-serif',
-            fillColor: Cesium.Color.LIME, style: Cesium.LabelStyle.FILL,
-            outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
-            showBackground: true, backgroundColor: LABEL_BG, backgroundPadding: LABEL_PAD,
-            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-            pixelOffset: new Cesium.Cartesian2(0, -18)
-        }
+        point: { pixelSize: 10, color: Cesium.Color.LIME, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 }
     });
 
     viewer.entities.add({
+        id: 'gateway',
         position: gatewayPos,
-        point: { pixelSize: 12, color: Cesium.Color.ORANGE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
-        label: {
-            text: 'Gateway', font: 'bold 12pt sans-serif',
-            fillColor: Cesium.Color.ORANGE, style: Cesium.LabelStyle.FILL,
-            outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
-            showBackground: true, backgroundColor: LABEL_BG, backgroundPadding: LABEL_PAD,
-            verticalOrigin: Cesium.VerticalOrigin.TOP,
-            pixelOffset: new Cesium.Cartesian2(0, 18)
-        }
+        point: { pixelSize: 10, color: Cesium.Color.ORANGE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 }
     });
-
     // ── State ────────────────────────────────────────────────────
     let satelliteEntities = [];
     let signalEntities    = [];
@@ -476,6 +646,78 @@
     let deadPorts    = [];
     let ctrlOnline   = false;
     let routingMode  = 'multi-hop';
+    let activeIslEdges = [];
+
+    function updateHtmlLabels(sats) {
+        const overlay = document.getElementById('label-overlay');
+        const usedIds = new Set();
+
+        // Update ground labels (User & Gateway)
+        const groundEntries = [
+            { id: 'user_terminal', text: 'User Terminal', cls: 'user',    pos: userPos,    offsetY: 16 },
+            { id: 'gateway',       text: 'Gateway',       cls: 'gateway', pos: gatewayPos, offsetY: 16 }
+        ];
+
+        for (const g of groundEntries) {
+            const screenPos = Cesium.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, g.pos);
+            if (!screenPos) continue;
+
+            let el = document.getElementById('html-label-' + g.id);
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'html-label-' + g.id;
+                el.className = 'ground-label ' + g.cls;
+                el.textContent = g.text;
+                overlay.appendChild(el);
+            }
+            el.style.left = screenPos.x + 'px';
+            el.style.top  = (screenPos.y + g.offsetY) + 'px';
+            usedIds.add('html-label-' + g.id);
+        }
+
+        // Update satellite labels
+        for (const [s_id, sat] of Object.entries(sats)) {
+            const traj    = sat.trajectory[0];
+            const satPos  = Cesium.Cartesian3.fromDegrees(traj.longitude, traj.latitude, traj.altitude_km * 1000);
+            const screenPos = Cesium.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, satPos);
+            if (!screenPos) continue;
+
+            const isIngress = ctrlOnline && s_id === ingressId;
+            const isEgress  = ctrlOnline && s_id === egressId;
+            const isRelay   = ctrlOnline && activeRoute.includes(s_id) && !isIngress && !isEgress;
+
+            let cls = 'sat-label';
+            let role = '';
+            if (isIngress)     { cls += ' ingress'; role = 'INGRESS'; }
+            else if (isEgress) { cls += ' egress';  role = 'EGRESS';  }
+            else if (isRelay)  { cls += ' relay';   role = 'RELAY';   }
+
+            const elId = 'html-label-' + s_id;
+            let el = document.getElementById(elId);
+            if (!el) {
+                el = document.createElement('div');
+                el.id = elId;
+                el.onclick = () => focusOnSatellite(s_id);
+                overlay.appendChild(el);
+            }
+            el.className = cls;
+            el.innerHTML = `
+                <span class="sat-id">${s_id}</span>
+                <span class="sat-elev">${traj.elevation_deg.toFixed(1)}°</span>
+                ${role ? `<span class="sat-role">${role}</span>` : ''}
+            `;
+            el.style.left = screenPos.x + 'px';
+            el.style.top  = screenPos.y + 'px';
+            usedIds.add(elId);
+        }
+
+        // Remove labels untuk entity yang tidak ada lagi
+        Array.from(overlay.children).forEach(child => {
+            if (!usedIds.has(child.id)) {
+                child.remove();
+            }
+        });
+    }
 
     // ── QH1 FIX: Guard flag untuk mencegah concurrent fetchAPI ───
     // MASALAH LAMA: setInterval(fetchAPI, 1000) tidak peduli apakah
@@ -496,7 +738,7 @@
     const COL_IDLE       = Cesium.Color.fromCssColorString('#888888');
     const COL_SIG_USER   = Cesium.Color.fromCssColorString('#ff3333').withAlpha(0.9);
     const COL_SIG_GW     = Cesium.Color.fromCssColorString('#ff8800').withAlpha(0.9);
-    const COL_ISL_IDLE   = Cesium.Color.fromCssColorString('#ff4444').withAlpha(0.25);
+    const COL_ISL_IDLE   = Cesium.Color.fromCssColorString('#44aaff').withAlpha(0.55);
     const COL_ISL_ACTIVE = Cesium.Color.fromCssColorString('#ffee00').withAlpha(0.95);
     const COL_ISL_DEAD   = Cesium.Color.fromCssColorString('#ff0000').withAlpha(0.85);
 
@@ -537,8 +779,11 @@
         return viewer.entities.add({
             polyline: {
                 positions: [posA, posB],
-                width: 1.0,
-                material: new Cesium.PolylineGlowMaterialProperty({ glowPower: 0.10, color: COL_ISL_IDLE }),
+                width: 2.0,
+                material: new Cesium.PolylineGlowMaterialProperty({
+                    glowPower: 0.25,
+                    color: COL_ISL_IDLE
+                }),
                 clampToGround: false,
                 arcType: Cesium.ArcType.NONE
             }
@@ -662,6 +907,7 @@
             document.getElementById('tick-num').textContent = tickCount;
 
             const sats  = satData.satellites;
+            window._lastSatsData = sats; 
             const count = Object.keys(sats).length;
 
             document.getElementById('stat-count').textContent = count;
@@ -691,7 +937,8 @@
                 activeRoute = stateData.active_route  || [];
                 deadLinks   = stateData.dead_links    || [];
                 deadPorts   = stateData.dead_ports    || [];
-                routingMode = stateData.routing_mode  || 'multi-hop';
+                routingMode    = stateData.routing_mode     || 'multi-hop';
+                activeIslEdges = stateData.active_isl_edges || [];
 
                 if (stateData.state_stale) {
                     console.warn('[STALE] Controller state lebih lama dari ephemeris — skip routing data');
@@ -831,21 +1078,21 @@
                 let labelText, labelColor, labelBg;
 
                 if (isIngress) {
-                    labelText  = `● ${s_id} (${sat.name})\n${elev}°  [INGRESS]`;
+                    labelText  = `${s_id} (${sat.name})\n${elev}° [INGRESS]`;
                     labelColor = Cesium.Color.fromCssColorString('#ff6666');
-                    labelBg    = new Cesium.Color(0.2, 0, 0, 0.88);
+                    labelBg    = new Cesium.Color(0.2, 0, 0, 0.82);
                 } else if (isEgress) {
-                    labelText  = `◈ ${s_id} (${sat.name})\n${elev}°  [EGRESS]`;
+                    labelText  = `${s_id} (${sat.name})\n${elev}° [EGRESS]`;
                     labelColor = Cesium.Color.fromCssColorString('#ffbb55');
-                    labelBg    = new Cesium.Color(0.15, 0.06, 0, 0.88);
+                    labelBg    = new Cesium.Color(0.15, 0.06, 0, 0.82);
                 } else if (isRelay) {
-                    labelText  = `◆ ${s_id} (${sat.name})\n${elev}°  [RELAY]`;
+                    labelText  = `${s_id} (${sat.name})\n${elev}° [RELAY]`;
                     labelColor = Cesium.Color.fromCssColorString('#ffee44');
                     labelBg    = LABEL_BG_RELAY;
                 } else {
                     labelText  = `${s_id} (${sat.name})\n${elev}°`;
-                    labelColor = Cesium.Color.fromCssColorString('#cccccc');
-                    labelBg    = LABEL_BG;
+                    labelColor = Cesium.Color.fromCssColorString('#aaaaaa');
+                    labelBg    = new Cesium.Color(0, 0.02, 0.06, 0.72);
                 }
 
                 const satEntity = viewer.entities.add({
@@ -856,23 +1103,6 @@
                         color:        dotColor,
                         outlineColor: Cesium.Color.BLACK,
                         outlineWidth: isIngress || isEgress || isRelay ? 2.0 : 1.5
-                    },
-                    label: {
-                        text:              labelText,
-                        font:              isIngress || isEgress || isRelay
-                                               ? 'bold 11pt monospace'
-                                               : 'bold 10pt monospace',
-                        fillColor:         labelColor,
-                        style:             Cesium.LabelStyle.FILL,
-                        outlineColor:      Cesium.Color.BLACK,
-                        outlineWidth:      3,
-                        showBackground:    true,
-                        backgroundColor:   labelBg,
-                        backgroundPadding: LABEL_PAD,
-                        verticalOrigin:    Cesium.VerticalOrigin.CENTER,
-                        horizontalOrigin:  Cesium.HorizontalOrigin.LEFT,
-                        pixelOffset:       new Cesium.Cartesian2(18, 0),
-                        scale:             isIngress || isEgress || isRelay ? 1.05 : 0.95
                     }
                 });
                 satelliteEntities.push(satEntity);
@@ -888,23 +1118,22 @@
                 }
             }
 
-            // ── ISL idle ──────────────────────────────────────────
-            const ids     = Object.keys(posMap);
+            // ── ISL aktif dari controller (max 3 per satelit) ─────
+            // MASALAH LAMA: Loop full mesh menggambar semua link fisik
+            // dalam range 2500km (~30 garis) → terlihat seperti jaring kacau.
+            // Banyak link tidak digunakan controller karena setiap satelit
+            // hanya pakai 3 laser ISL.
+            //
+            // SOLUSI: Render hanya edge dari active_isl_edges yang dikirim
+            // controller via controller_state.json. Ini adalah link yang
+            // BENAR-BENAR dipilih controller untuk routing.
             const deadSet = new Set(deadLinks.map(([a, b]) => `${a}:${b}`));
 
-            for (let i = 0; i < ids.length; i++) {
-                for (let j = i + 1; j < ids.length; j++) {
-                    const a = ids[i], b = ids[j];
-                    const dist = sats[a].trajectory[0].isl_distance_km[b];
-
-                    // ── QH3 FIX: Gunakan ISL_MAX_DISTANCE_KM (2500) ──────
-                    if (!dist || dist >= ISL_MAX_DISTANCE_KM) continue;
-                    // ─────────────────────────────────────────────────────
-
-                    const isDead = deadSet.has(`${a}:${b}`) || deadSet.has(`${b}:${a}`);
-                    if (isDead) continue;
-                    islEntities.push(makeIslLine(posMap[a], posMap[b]));
-                }
+            for (const [a, b] of activeIslEdges) {
+                if (!posMap[a] || !posMap[b]) continue;
+                const isDead = deadSet.has(`${a}:${b}`) || deadSet.has(`${b}:${a}`);
+                if (isDead) continue;
+                islEntities.push(makeIslLine(posMap[a], posMap[b]));
             }
 
             // ── Rute ISL aktif ────────────────────────────────────
@@ -926,6 +1155,14 @@
                 }
             }
 
+            // ── Update satellite info popup jika ada yang dipilih ──
+            if (selectedSatId) {
+                updateSatInfoPopup(selectedSatId, sats);
+            }
+
+            // ── Update HTML overlay labels (glass effect) ──────────
+            updateHtmlLabels(sats);
+
         } catch (error) {
             document.getElementById('stat-status').textContent = 'Radar Offline / Error API';
             document.getElementById('stat-status').className   = 'stat-value red';
@@ -941,6 +1178,149 @@
             // ─────────────────────────────────────────────────────
         }
     }
+
+    // ── Camera State ─────────────────────────────────────────────
+    let freeCamMode     = false;
+    let selectedSatId   = null;
+    let followSatellite = false;
+
+    // ── Unlock camera dari lookAt ────────────────────────────────
+    function toggleFreeCam() {
+        freeCamMode = !freeCamMode;
+        const btn = document.getElementById('btn-free-cam');
+        if (freeCamMode) {
+            // Unlock: simpan posisi saat ini lalu reset lookAtTransform
+            viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+            btn.textContent = '🔒 LOCK CAM';
+            btn.classList.add('active');
+        } else {
+            resetCamera();
+            btn.textContent = '🔓 FREE CAM';
+            btn.classList.remove('active');
+        }
+    }
+
+    // ── Reset kamera ke posisi default ────────────────────────────
+    function resetCamera() {
+        freeCamMode     = false;
+        selectedSatId   = null;
+        followSatellite = false;
+        document.getElementById('btn-free-cam').textContent = '🔓 FREE CAM';
+        document.getElementById('btn-free-cam').classList.remove('active');
+        document.getElementById('btn-deselect').style.display = 'none';
+        document.getElementById('sat-info-popup').style.display = 'none';
+
+        viewer.camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(119.46, -5.20, 1650000),
+            orientation: {
+                heading: Cesium.Math.toRadians(0),
+                pitch: Cesium.Math.toRadians(-52),
+                roll: 0.0
+            },
+            duration: 1.5
+        });
+    }
+
+    // ── Deselect satelit ─────────────────────────────────────────
+    function deselectSatellite() {
+        selectedSatId   = null;
+        followSatellite = false;
+        document.getElementById('btn-deselect').style.display = 'none';
+        document.getElementById('sat-info-popup').style.display = 'none';
+    }
+
+    // ── Fokus ke satelit tertentu ─────────────────────────────────
+    function focusOnSatellite(satId) {
+        selectedSatId   = satId;
+        followSatellite = true;
+        freeCamMode     = true;
+
+        document.getElementById('btn-free-cam').textContent = '🔒 LOCK CAM';
+        document.getElementById('btn-free-cam').classList.add('active');
+        document.getElementById('btn-deselect').style.display = 'block';
+
+        // Fly ke satelit
+        const entity = viewer.entities.getById(satId + '_sat');
+        if (entity && entity.position) {
+            const pos = entity.position.getValue(Cesium.JulianDate.now());
+            if (pos) {
+                viewer.camera.flyTo({
+                    destination: Cesium.Cartesian3.fromDegrees(
+                        Cesium.Math.toDegrees(Cesium.Cartographic.fromCartesian(pos).longitude),
+                        Cesium.Math.toDegrees(Cesium.Cartographic.fromCartesian(pos).latitude),
+                        Cesium.Cartographic.fromCartesian(pos).height + 200000
+                    ),
+                    orientation: {
+                        heading: 0,
+                        pitch: Cesium.Math.toRadians(-60),
+                        roll: 0
+                    },
+                    duration: 1.0
+                });
+            }
+        }
+    }
+
+    // ── Update popup info ────────────────────────────────────────
+    function updateSatInfoPopup(satId, sats) {
+        if (!satId || !sats[satId]) {
+            document.getElementById('sat-info-popup').style.display = 'none';
+            return;
+        }
+
+        const sat  = sats[satId];
+        const traj = sat.trajectory[0];
+        const popup = document.getElementById('sat-info-popup');
+
+        // Hitung ISL aktif untuk satelit ini
+        const islCount = activeIslEdges.filter(
+            ([a, b]) => a === satId || b === satId
+        ).length;
+
+        // Tentukan peran
+        let role = 'Idle';
+        if (satId === ingressId && satId === egressId) role = 'Bent-Pipe';
+        else if (satId === ingressId) role = 'Ingress';
+        else if (satId === egressId)  role = 'Egress';
+        else if (activeRoute.includes(satId)) role = 'Relay';
+
+        document.getElementById('si-slot').textContent      = satId.toUpperCase();
+        document.getElementById('si-name').textContent       = sat.name;
+        document.getElementById('si-elev').textContent       = traj.elevation_deg.toFixed(2) + '°';
+        document.getElementById('si-alt').textContent        = traj.altitude_km.toFixed(1) + ' km';
+        document.getElementById('si-dist-user').textContent  = traj.distance_user_km.toFixed(1) + ' km';
+        document.getElementById('si-dist-gw').textContent    = traj.distance_gw_km.toFixed(1) + ' km';
+        document.getElementById('si-isl-count').textContent  = islCount + ' link';
+        document.getElementById('si-role').textContent       = role;
+
+        const roleEl = document.getElementById('si-role');
+        roleEl.style.color = role === 'Ingress' ? '#ff4444' :
+                             role === 'Egress'  ? '#ff8800' :
+                             role === 'Relay'   ? '#ffee00' :
+                             role === 'Bent-Pipe' ? '#ffdd00' : '#888';
+
+        popup.style.display = 'block';
+    }
+
+    // ── Klik handler pada viewer ──────────────────────────────────
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    handler.setInputAction(function(click) {
+        const picked = viewer.scene.pick(click.position);
+        if (Cesium.defined(picked) && picked.id && picked.id.id) {
+            const entityId = picked.id.id;
+            if (entityId.endsWith('_sat')) {
+                const satId = entityId.replace('_sat', '');
+                focusOnSatellite(satId);
+            }
+        }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    viewer.scene.preRender.addEventListener(() => {
+        const sats = window._lastSatsData;
+        if (sats) {
+            updateHtmlLabels(sats);
+        }
+    });
 
     // ── QH1 FIX: Mulai dengan satu panggilan langsung ────────────
     // SEBELUM: setInterval(fetchAPI, 1000) + fetchAPI()

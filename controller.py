@@ -116,7 +116,6 @@ class StarlinkController(app_manager.RyuApp):
         self.logger.info(f"🧹 [STARTUP] Stale flows dibersihkan dari s{dpid}")
 
     @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
-    @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
     def link_delete_handler(self, ev):
         """Telinga untuk mendengarkan jika ada kabel laser antar-satelit yang putus"""
         src = ev.link.src.dpid
@@ -248,6 +247,22 @@ class StarlinkController(app_manager.RyuApp):
         dead_links_list = [list(pair) for pair in self.dead_links]
         dead_ports_list = [list(pair) for pair in self.dead_ports]
 
+        # ── ENHANCEMENT: Ekstrak edge ISL aktif dari graph ──────────
+        # Frontend butuh tahu link mana yang AKTIF (max 3 per satelit)
+        # vs link fisik (full mesh 36). Tanpa data ini, frontend
+        # menampilkan semua link fisik yang terlihat kacau.
+        #
+        # Deduplikasi: edge bidirectional → simpan hanya satu arah
+        # untuk menghindari double render di Cesium.
+        active_isl_edges = []
+        seen = set()
+        for u, v in self.G.edges():
+            pair = tuple(sorted([u, v]))
+            if pair not in seen:
+                seen.add(pair)
+                active_isl_edges.append(list(pair))
+        # ────────────────────────────────────────────────────────────
+
         now = time.time()
 
         # ── QCS1 FIX: Reset handover_type ke None jika transient sudah selesai ──
@@ -270,6 +285,7 @@ class StarlinkController(app_manager.RyuApp):
             # Nilai: "multi-hop" | "bent-pipe" | "no-satellite"
             # Dibaca oleh index.html untuk menampilkan label kondisi khusus
             "routing_mode": routing_mode,
+            "active_isl_edges": active_isl_edges, 
             # ─────────────────────────────────────────────────────────────────
             "dead_links": dead_links_list,
             "dead_ports": dead_ports_list,
@@ -285,14 +301,12 @@ class StarlinkController(app_manager.RyuApp):
             json.dump(state, f, indent=2)
         os.replace(tmp, "controller_state.json")
 
-    # ── QF2 FIX: Track timestamp_wita, bukan file mtime ─────
-        # MASALAH: os.path.getmtime() punya resolusi 1 detik di ext4.
-        # Jika find_satellites.py menulis dua kali dalam 1 detik,
-        # mtime sama → controller skip update → data stale.
-        #
-        # SOLUSI: Bandingkan field timestamp_wita di dalam JSON.
-        # Field ini berubah setiap detik (format HH:MM:SS) dan
-        # dijamin unik per iterasi find_satellites.py.
+    def _simulation_loop(self):
+        """Jantung dari Dynamic Routing dengan Make-Before-Break handover."""
+        hub.sleep(5)
+        self.logger.info("+++ Starting Reactive Simulation Loop (Make-Before-Break)... +++")
+
+        # ── QF2 FIX: Track timestamp_wita, bukan file mtime ─────
         last_timestamp_wita = None
         # ─────────────────────────────────────────────────────────
         tick = 0
@@ -665,9 +679,19 @@ class StarlinkController(app_manager.RyuApp):
                             (target_id, s_id) not in self.dead_links):
                         valid_neighbours[target_id] = distance_km
 
-            closest_neighbours = sorted(valid_neighbours.items(), key=lambda item: item[1])[:4]
+            closest_neighbours = sorted(valid_neighbours.items(), key=lambda item: item[1])[:3]
 
             for target_id, distance_km in closest_neighbours:
+                # ── FIX ISL 3-LASER CONSTRAINT ───────────────────────
+                # Setiap satelit Starlink punya TEPAT 3 laser ISL.
+                # Edge s1↔s2 menggunakan 1 laser di KEDUA ujung.
+                # Jika salah satu ujung sudah pakai 3 laser, skip.
+                if self.G.degree(s_id) >= 3:
+                    break
+                if self.G.degree(target_id) >= 3:
+                    continue
+                # ─────────────────────────────────────────────────────
+
                 delay_isl_ms = (distance_km / self.speed_of_light) * 1000
                 self.G.add_edge(s_id, target_id, weight=delay_isl_ms)
 
@@ -675,20 +699,6 @@ class StarlinkController(app_manager.RyuApp):
                 port_num   = target_num + 2
                 iface_isl  = f"{s_id}-eth{port_num}"
 
-                # ── Q8 FIX: ISL loss tidak bergantung pada elevasi ───────
-                # MASALAH: _compute_link_loss() dipanggil dengan parameter
-                # elevation satelit sumber. Hasilnya kebetulan tetap 0%
-                # karena base_loss=0.0, tapi secara konseptual salah:
-                # ISL laser berjalan di vacuum antar satelit di ketinggian
-                # ~550km — tidak melewati atmosfer sama sekali. Elevation
-                # (sudut satelit terhadap horizon Bumi) hanya relevan
-                # untuk link yang menembus atmosfer (uplink/downlink).
-                #
-                # SOLUSI: Gunakan elevation=90.0 (zenith) sehingga
-                # el_factor = 1/sin(90°) = 1.0 — artinya elevation
-                # tidak punya pengaruh apapun terhadap loss ISL.
-                # Transient loss tetap bisa diinjeksi saat RELAY/FULL
-                # handover karena affected_interface tetap diteruskan.
                 loss_isl = self._compute_link_loss(
                     0.0, 90.0,
                     is_transient=is_transient, transient_type=hw_type,

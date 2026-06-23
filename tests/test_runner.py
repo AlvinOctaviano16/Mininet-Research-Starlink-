@@ -78,6 +78,8 @@ def wait_for_controller(timeout=30):
                 print(f'         Ingress : {data.get("ingress")}')
                 print(f'         Egress  : {data.get("egress")}')
                 print(f'         Path    : {" → ".join(data.get("active_route", []))}')
+                print(f'[SETUP] Menunggu TC netem settle (3 detik)...')
+                time.sleep(3)
                 return True
         except Exception:
             pass

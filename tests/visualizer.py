@@ -231,6 +231,12 @@ def parse_handover(filepath):
             t = float(t)
             result['all'].append(t)
             if 'prev_path' in df.columns:
+                if (pd.isna(row.get('prev_ingress')) or
+                        pd.isna(row.get('new_ingress')) or
+                        pd.isna(row.get('prev_egress')) or
+                        pd.isna(row.get('new_egress'))):
+                    result['all'].pop()
+                    continue
                 pi = str(row.get('prev_ingress', ''))
                 ni = str(row.get('new_ingress',  ''))
                 pe = str(row.get('prev_egress',  ''))
