@@ -31,8 +31,9 @@ from datetime import datetime
 
 # ══ Konfigurasi ═══════════════════════════════════════════════════════════════
 
-DURATION      = 180        # detik per arah per protokol
-UDP_BITRATE   = '5M'       # target bitrate UDP (simulasi HD video call)
+DURATION      = 180       # detik per arah per protokol
+UDP_BITRATE_UP   = '15M'       # target bitrate UDP (simulasi HD video call)
+UDP_BITRATE_DOWN = '100M'  # 67% kapasitas downlink (150Mbps)
 PING_INTERVAL = '0.2'      # interval ping dalam detik (resolusi per 200ms)
 CWND_INTERVAL = 1.0        # interval polling ss -tin dalam detik
 HW_INTERVAL   = 0.5        # interval polling controller_state.json
@@ -97,21 +98,35 @@ def cleanup(user, gateway):
 
 # ══ Thread: Handover Watcher ══════════════════════════════════════════════════
 
-def handover_watcher(output_csv, stop_event):
-    """
-    Poll controller_state.json setiap HW_INTERVAL detik.
-    Catat setiap perubahan ingress/egress sebagai handover event ke CSV.
-
-    Format CSV:
-        timestamp_unix, timestamp_human, prev_ingress, new_ingress,
-        prev_egress, new_egress, active_path
-    """
+def handover_watcher(output_csv, stop_event, shared_t_start=None):
+    # ── QTR4 FIX: Inisialisasi state SEBELUM loop ───────────────
+    # MASALAH: prev_ingress/egress/path dimulai dari None, lalu
+    # iterasi pertama di-skip via "if prev_ingress is not None".
+    # Handover yang terjadi di window 0-500ms awal hilang selamanya.
+    #
+    # SOLUSI: Baca controller_state.json SEBELUM loop untuk mengisi
+    # prev_ingress/egress/path dengan kondisi awal. Iterasi pertama
+    # di loop sudah bisa langsung mendeteksi perubahan.
     prev_ingress = None
     prev_egress  = None
-    prev_path    = None   # FIX relay: track seluruh path, bukan hanya ujungnya
-    t_start      = time.time()
+    prev_path    = None
 
-    with open(output_csv, 'w', buffering=1) as f:   # line-buffered
+    try:
+        with open(CTRL_STATE, 'r') as jf:
+            init_data = json.load(jf)
+        prev_ingress = init_data.get('ingress', '')
+        prev_egress  = init_data.get('egress', '')
+        prev_path    = '|'.join(init_data.get('active_route', []))
+        print(f'[WATCHER] State awal: ingress={prev_ingress}, '
+              f'egress={prev_egress}, path={prev_path}')
+    except Exception:
+        print(f'[WATCHER] Tidak bisa baca state awal — '
+              f'mulai dari kosong (iterasi pertama tetap di-skip)')
+    # ─────────────────────────────────────────────────────────────
+
+    t_start = shared_t_start if shared_t_start else time.time()
+
+    with open(output_csv, 'w', buffering=1) as f:
         f.write('timestamp_unix,timestamp_human,elapsed_s,'
                 'prev_ingress,new_ingress,prev_egress,new_egress,'
                 'prev_path,active_path,hop_count\n')
@@ -232,7 +247,7 @@ def cwnd_monitor(client_node, target_ip, output_log, stop_event):
 
 # ══ Thread: Ping Kontinyu ════════════════════════════════════════════════════
 
-def run_ping(pinger_node, target_ip, output_log, stop_event):
+def run_ping(pinger_node, target_ip, output_log, stop_event, shared_t_start=None):
     """
     Ping berkelanjutan dengan interval PING_INTERVAL detik.
     Flag -D: sertakan Unix timestamp di setiap baris (wajib untuk visualisasi).
@@ -270,9 +285,11 @@ def run_iperf3(client_node, server_ip, protocol, output_json,
     #          Jika iperf3 gagal connect, pesan error tidak merusak struktur JSON.
     # FIX #4: Gunakan IPERF3_BIN (path absolut) bukan 'iperf3' bare.
     err_file = output_json + '.err'
+    server_output_flag = '--get-server-output' if protocol == 'UDP' else ''
+
     cmd = (
         f'{IPERF3_BIN} -c {server_ip} -t {duration} -i 1 -J '
-        f'{udp_flag} {bitrate_flag} '
+        f'{udp_flag} {bitrate_flag} {server_output_flag} '
         f'> {output_json} 2>{err_file}'
     )
 
@@ -332,26 +349,61 @@ def run_one_direction(client, server, server_ip, client_ip,
 
     # 1. Bersihkan dan start server
     server.cmd(f'pkill -9 -f {IPERF3_BIN} 2>/dev/null; sleep 0.3')
-    # FIX #1: Hapus flag -D (daemonize) — bermasalah di Mininet namespace karena
-    #          proses fork gagal di dalam network namespace yang terisolasi.
-    #          Gantinya: redirect output ke /dev/null dan background dengan &.
-    # FIX #4: Gunakan IPERF3_BIN (path absolut) bukan 'iperf3' bare.
-    server.cmd(f'{IPERF3_BIN} -s -1 > /dev/null 2>&1 &')
-    time.sleep(1.5)   # beri waktu server siap menerima koneksi
+
+    # ── QTR1 FIX: Retry loop untuk iperf3 server ────────────────
+    # MASALAH: iperf3 -s -1 (single connection) langsung mati setelah
+    # melayani satu koneksi. Jika client gagal connect di percobaan
+    # pertama (server belum siap), server sudah mati dan tidak ada
+    # mekanisme retry. time.sleep(1.5) sebagai satu-satunya buffer.
+    #
+    # SOLUSI: Start server, lalu verifikasi ia benar-benar listening
+    # sebelum lanjut ke client. Retry sampai 3 kali jika gagal.
+    server_json = f'{results_dir}/{protocol.lower()}_{suffix}_server.json'
+    server_ready = False
+    for attempt in range(3):
+        server.cmd(f'{IPERF3_BIN} -s -1 -J > {server_json} 2>/dev/null &')
+        time.sleep(1.5)
+        # Cek apakah iperf3 server benar-benar jalan
+        check = server.cmd(f'pgrep -f "{IPERF3_BIN} -s"').strip()
+        if check:
+            server_ready = True
+            break
+        print(f'[WARN] iperf3 server belum siap, retry... ({attempt+1}/3)')
+        server.cmd(f'pkill -9 -f {IPERF3_BIN} 2>/dev/null; sleep 0.5')
+
+    if not server_ready:
+        print(f'[ERROR] iperf3 server gagal start setelah 3 percobaan')
+    # ─────────────────────────────────────────────────────────────
 
     # 2. Siapkan thread monitor
     stop_event = threading.Event()
 
+    # ── QV2 FIX: Shared timestamp untuk semua thread ─────────────
+    # MASALAH: Setiap thread menghitung t_start sendiri-sendiri.
+    # Ping mulai ~100ms sebelum iperf3. Di grafik 180 detik,
+    # handover marker dan latency spike bisa misalign.
+    #
+    # SOLUSI: Satu t_start yang di-share ke semua thread.
+    # Semua elapsed_s dihitung dari titik yang sama.
+    shared_t_start = time.time()
+    print(f'[DEBUG] shared_t_start = {shared_t_start:.6f}')
+    # ── QV2 FIX: Simpan t_start ke file agar visualizer bisa baca ──
+    with open(f'{results_dir}/t_start_{suffix}.txt', 'w') as f:
+        f.write(f'{shared_t_start:.6f}\n')
+    # ────────────────────────────────────────────────────────────────
+
     threads = [
         threading.Thread(
             target=run_ping,
-            args=(client, server_ip, f'{results_dir}/ping_{suffix}.log', stop_event),
+            args=(client, server_ip, f'{results_dir}/ping_{suffix}.log',
+                  stop_event, shared_t_start),
             name=f'ping-{suffix}',
             daemon=True
         ),
         threading.Thread(
             target=handover_watcher,
-            args=(f'{results_dir}/handover_{suffix}.csv', stop_event),
+            args=(f'{results_dir}/handover_{suffix}.csv',
+                  stop_event, shared_t_start),
             name=f'watcher-{suffix}',
             daemon=True
         ),
@@ -431,7 +483,8 @@ def run_tcp_scenario(user, gateway):
 
 def run_udp_scenario(user, gateway):
     print('\n' + '═'*62)
-    print(f'  SKENARIO 2 — UDP BASELINE  (Simulasi Video Call {UDP_BITRATE}bps)')
+    print(f'  SKENARIO 2 — UDP BASELINE')
+    print(f'  Uplink: {UDP_BITRATE_UP}bps | Downlink: {UDP_BITRATE_DOWN}bps')
     print(f'  Durasi: {DURATION}s × 2 arah = {DURATION*2}s total')
     print('═'*62)
 
@@ -443,8 +496,8 @@ def run_udp_scenario(user, gateway):
         protocol='UDP', label='uplink',
         results_dir=RESULTS_UDP,
         duration=DURATION,
-        bitrate=UDP_BITRATE,
-        enable_cwnd=False   # UDP tidak punya CWND
+        bitrate=UDP_BITRATE_UP,
+        enable_cwnd=False
     )
 
     print('[UDP] Jeda 5 detik sebelum downlink test...')
@@ -458,7 +511,7 @@ def run_udp_scenario(user, gateway):
         protocol='UDP', label='downlink',
         results_dir=RESULTS_UDP,
         duration=DURATION,
-        bitrate=UDP_BITRATE,
+        bitrate=UDP_BITRATE_DOWN,
         enable_cwnd=False
     )
 
@@ -468,7 +521,7 @@ def run_udp_scenario(user, gateway):
 
 print('\n' + '═'*62)
 print('  STARLINK SDN — BASELINE TEST RUNNER')
-print(f'  TCP + UDP | {DURATION}s per arah | UDP target: {UDP_BITRATE}bps')
+print(f'  TCP + UDP | {DURATION}s per arah | UDP UP: {UDP_BITRATE_UP}bps | DOWN: {UDP_BITRATE_DOWN}bps')
 print('═'*62 + '\n')
 
 setup_directories()

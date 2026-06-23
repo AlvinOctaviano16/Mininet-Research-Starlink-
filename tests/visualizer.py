@@ -65,6 +65,25 @@ def load_iperf3(filepath):
     try:
         with open(filepath, 'r') as f:
             return json.load(f)
+    except json.JSONDecodeError:
+        # ── FIX: Handle double JSON dari iperf3 ──────────────────
+        # MASALAH: Kadang file berisi dua JSON object berurutan
+        # karena iperf3 server dari sesi sebelumnya belum mati
+        # saat sesi baru dimulai. json.load() gagal dengan
+        # "Extra data" error.
+        #
+        # SOLUSI: Parse hanya JSON pertama menggunakan raw_decode.
+        try:
+            with open(filepath, 'r') as f:
+                raw = f.read()
+            decoder = json.JSONDecoder()
+            data, _ = decoder.raw_decode(raw)
+            print(f'[WARN] {filepath}: double JSON detected, menggunakan yang pertama')
+            return data
+        except Exception as e2:
+            print(f'[WARN] Tidak bisa membaca {filepath}: {e2}')
+            return None
+        # ─────────────────────────────────────────────────────────
     except Exception as e:
         print(f'[WARN] Tidak bisa membaca {filepath}: {e}')
         return None
@@ -90,11 +109,35 @@ def parse_intervals(data, protocol='TCP'):
             bytes_sent = max(float(s.get('bytes', 1)), 1)
             pkts_est   = max(bytes_sent / 1448.0, 1)
             out['retransmits'].append(retx)
-            out['loss_pct'].append(retx / pkts_est * 100.0)
-            out['rtt_ms'].append(float(s.get('mean_rtt', 0)) / 1000.0)
+            # ── QTR3 FIX: Clamp loss estimation ke [0, 100]% ────
+            # MASALAH: Saat handover, bytes_sent bisa mendekati 0
+            # sementara retransmit tinggi (burst dari window lama).
+            # Rumus retx/pkts_est × 100 menghasilkan >100% yang
+            # mustahil dan mendistorsi rata-rata keseluruhan.
+            #
+            # PENTING: Ini adalah ESTIMASI dari retransmit rate,
+            # bukan packet loss sejati. TCP retransmit bisa terjadi
+            # karena congestion (bukan loss) dan bisa melebihi
+            # jumlah paket baru di interval yang sama.
+            raw_loss = retx / pkts_est * 100.0
+            out['loss_pct'].append(min(raw_loss, 100.0))
         else:
             total = max(int(s.get('packets', 1)), 1)
-            lost  = int(s.get('lost_packets', 0))
+            lost  = s.get('lost_packets')
+            # ── FIX UDP LOSS: Fallback jika lost_packets None ────
+            # MASALAH: iperf3 UDP client tidak mengetahui packet
+            # loss per-interval (lost_packets=None). Hanya server
+            # yang tahu.
+            #
+            # SOLUSI: Jika None, gunakan lost_percent dari server
+            # output jika tersedia, atau set 0 sebagai fallback.
+            # Data loss per-interval yang akurat hanya tersedia
+            # di END SUMMARY via --get-server-output.
+            if lost is None:
+                lost = 0
+            else:
+                lost = int(lost)
+            # ────────────────────────────────────────────────────
             out['loss_pct'].append(lost / total * 100.0)
             out['jitter_ms'].append(float(s.get('jitter_ms', 0)))
 
@@ -103,7 +146,37 @@ def parse_intervals(data, protocol='TCP'):
 
 _PING_RE = re.compile(r'\[(\d+\.\d+)\].*time=(\d+\.?\d*)\s*ms')
 
-def parse_ping(filepath):
+def parse_udp_server_intervals(filepath):
+    """
+    Parse per-interval data dari iperf3 SERVER JSON.
+    
+    MASALAH: iperf3 client UDP tidak mengetahui packet loss dan jitter
+    per-interval. Field lost_packets dan jitter_ms selalu None/0 di client.
+    Hanya server yang mendeteksi gap di sequence number.
+    
+    SOLUSI: Baca file server JSON yang disimpan oleh test_runner
+    via `iperf3 -s -1 -J > ..._server.json`. File ini berisi
+    per-interval data lengkap dari perspektif server.
+    """
+    data = load_iperf3(filepath)
+    if not data or 'intervals' not in data:
+        return None
+
+    out = {'time': [], 'loss_pct': [], 'jitter_ms': [], 'throughput_mbps': []}
+
+    for iv in data['intervals']:
+        s = iv.get('sum', {})
+        out['time'].append(float(s.get('start', 0)))
+        out['throughput_mbps'].append(float(s.get('bits_per_second', 0)) / 1e6)
+
+        total = max(int(s.get('packets', 1)), 1)
+        lost  = int(s.get('lost_packets', 0))
+        out['loss_pct'].append(lost / total * 100.0)
+        out['jitter_ms'].append(float(s.get('jitter_ms', 0)))
+
+    return out
+
+def parse_ping(filepath, t_start_file=None):
     timestamps, rtts = [], []
     try:
         with open(filepath, 'r') as f:
@@ -116,7 +189,15 @@ def parse_ping(filepath):
         print(f'[WARN] Tidak bisa membaca {filepath}: {e}')
     if not timestamps:
         return [], []
+
     t0 = timestamps[0]
+    if t_start_file:
+        try:
+            with open(t_start_file, 'r') as f:
+                t0 = float(f.read().strip())
+        except Exception:
+            pass
+
     return [t - t0 for t in timestamps], rtts
 
 
@@ -260,7 +341,10 @@ def add_hw_legend_bottom(fig):
 # ══ IMAGE 1: Throughput DOWNLINK ══════════════════════════════════════════════
 
 def make_image1():
-    hw = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    hw_tcp = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    hw_udp = parse_handover(f'{RESULTS_UDP}/handover_downlink.csv')
+    hw = {k: hw_tcp.get(k, []) + hw_udp.get(k, [])
+          for k in ('egress', 'ingress', 'full', 'relay', 'all')}
     fig, ax_l, ax_b = make_fig_2col(
         'Image 1 — Throughput Downlink: TCP vs UDP\n'
         'Jaringan Satelit LEO Starlink | Durasi 180 detik'
@@ -300,7 +384,10 @@ def make_image1():
 # ══ IMAGE 2: Throughput UPLINK ════════════════════════════════════════════════
 
 def make_image2():
-    hw = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    hw_tcp = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    hw_udp = parse_handover(f'{RESULTS_UDP}/handover_uplink.csv')
+    hw = {k: hw_tcp.get(k, []) + hw_udp.get(k, [])
+          for k in ('egress', 'ingress', 'full', 'relay', 'all')}
     fig, ax_l, ax_b = make_fig_2col(
         'Image 2 — Throughput Uplink: TCP vs UDP\n'
         'Jaringan Satelit LEO Starlink | Durasi 180 detik'
@@ -340,7 +427,10 @@ def make_image2():
 # ══ IMAGE 3: Latency UPLINK ═══════════════════════════════════════════════════
 
 def make_image3():
-    hw = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    hw_tcp = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    hw_udp = parse_handover(f'{RESULTS_UDP}/handover_uplink.csv')
+    hw = {k: hw_tcp.get(k, []) + hw_udp.get(k, [])
+          for k in ('egress', 'ingress', 'full', 'relay', 'all')}
     fig, ax_l, ax_b = make_fig_2col(
         'Image 3 — Latency (RTT) Uplink: TCP vs UDP\n'
         'Jaringan Satelit LEO Starlink | Durasi 180 detik'
@@ -348,7 +438,8 @@ def make_image3():
 
     tcp_rtts = udp_rtts = []
 
-    t, r = parse_ping(f'{RESULTS_TCP}/ping_uplink.log')
+    t, r = parse_ping(f'{RESULTS_TCP}/ping_uplink.log',
+                      t_start_file=f'{RESULTS_TCP}/t_start_uplink.txt')
     if t:
         ax_l.plot(t, r, color=C_TCP, linewidth=0.9, alpha=ALPHA_LINE, label='TCP Uplink')
         tcp_rtts = r
@@ -378,7 +469,10 @@ def make_image3():
 # ══ IMAGE 4: Latency DOWNLINK ═════════════════════════════════════════════════
 
 def make_image4():
-    hw = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    hw_tcp = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    hw_udp = parse_handover(f'{RESULTS_UDP}/handover_downlink.csv')
+    hw = {k: hw_tcp.get(k, []) + hw_udp.get(k, [])
+          for k in ('egress', 'ingress', 'full', 'relay', 'all')}
     fig, ax_l, ax_b = make_fig_2col(
         'Image 4 — Latency (RTT) Downlink: TCP vs UDP\n'
         'Jaringan Satelit LEO Starlink | Durasi 180 detik'
@@ -416,7 +510,8 @@ def make_image4():
 # ══ IMAGE 5: Packet Loss DOWNLINK ═════════════════════════════════════════════
 
 def make_image5():
-    hw = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    hw_tcp = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
+    hw_udp = parse_handover(f'{RESULTS_UDP}/handover_downlink.csv')
     fig, ax_l, ax_b = make_fig_2col(
         'Image 5 — Packet Loss Downlink: TCP vs UDP\n'
         'Jaringan Satelit LEO Starlink | Durasi 180 detik'
@@ -433,19 +528,47 @@ def make_image5():
         tcp_loss = ivs['loss_pct']
 
     d = load_iperf3(f'{RESULTS_UDP}/udp_downlink.json')
-    ivs = parse_intervals(d, 'UDP')
-    if ivs and ivs.get('loss_pct'):
-        ax_l.plot(ivs['time'], ivs['loss_pct'], color=C_UDP,
+
+    # ── FIX UDP LOSS: Baca SERVER JSON untuk per-interval data ───
+    # Client JSON tidak punya loss/jitter per-interval.
+    # Server JSON punya data lengkap dari perspektif penerima.
+    srv_ivs = parse_udp_server_intervals(f'{RESULTS_UDP}/udp_downlink_server.json')
+    if srv_ivs and srv_ivs.get('loss_pct'):
+        ax_l.plot(srv_ivs['time'], srv_ivs['loss_pct'], color=C_UDP,
                   linewidth=LW_MAIN, alpha=ALPHA_LINE,
                   label='UDP Downlink (loss %)')
-        udp_loss = ivs['loss_pct']
+        udp_loss = srv_ivs['loss_pct']
+    else:
+        # Fallback ke client data jika server JSON tidak tersedia
+        ivs = parse_intervals(d, 'UDP')
+        if ivs and ivs.get('loss_pct'):
+            ax_l.plot(ivs['time'], ivs['loss_pct'], color=C_UDP,
+                      linewidth=LW_MAIN, alpha=ALPHA_LINE,
+                      label='UDP Downlink (loss %)')
+            udp_loss = ivs['loss_pct']
 
-    add_handover_markers(ax_l, hw)
+    # END SUMMARY untuk bar chart
+    udp_end_loss = 0.0
+    if d and 'end' in d:
+        end_sum = d['end'].get('sum', {})
+        udp_end_loss = float(end_sum.get('lost_percent', 0))
+    # ─────────────────────────────────────────────────────────────
+
+    hw_combined = {
+        k: hw_tcp.get(k, []) + hw_udp.get(k, [])
+        for k in ('egress', 'ingress', 'full', 'relay', 'all')
+    }
+    add_handover_markers(ax_l, hw_combined)
     style_ax(ax_l, ylabel='Packet Loss (%)', title='(a) Packet Loss Downlink vs Waktu')
     add_hw_legend_bottom(fig)
 
     tcp_avg = float(np.mean(tcp_loss)) if tcp_loss else 0.0
-    udp_avg = float(np.mean(udp_loss)) if udp_loss else 0.0
+    # ── FIX UDP LOSS: Gunakan END SUMMARY, bukan per-interval mean ──
+    # Per-interval mean selalu 0 karena client tidak punya data loss.
+    # END SUMMARY dari server adalah satu-satunya sumber yang akurat.
+    udp_avg = udp_end_loss if udp_end_loss > 0 else (
+        float(np.mean(udp_loss)) if udp_loss else 0.0
+    )
 
     bars = ax_b.bar(['TCP Downlink', 'UDP Downlink'], [tcp_avg, udp_avg],
                     color=[C_TCP, C_UDP], width=0.5, edgecolor='white', linewidth=1.2)
@@ -463,7 +586,12 @@ def make_image5():
 # ══ IMAGE 6: Packet Loss UPLINK ═══════════════════════════════════════════════
 
 def make_image6():
-    hw = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    hw_tcp = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
+    hw_udp = parse_handover(f'{RESULTS_UDP}/handover_uplink.csv')
+    hw_combined = {
+        k: hw_tcp.get(k, []) + hw_udp.get(k, [])
+        for k in ('egress', 'ingress', 'full', 'relay', 'all')
+    }
     fig, ax_l, ax_b = make_fig_2col(
         'Image 6 — Packet Loss Uplink: TCP vs UDP\n'
         'Jaringan Satelit LEO Starlink | Durasi 180 detik'
@@ -480,19 +608,38 @@ def make_image6():
         tcp_loss = ivs['loss_pct']
 
     d = load_iperf3(f'{RESULTS_UDP}/udp_uplink.json')
-    ivs = parse_intervals(d, 'UDP')
-    if ivs and ivs.get('loss_pct'):
-        ax_l.plot(ivs['time'], ivs['loss_pct'], color=C_UDP,
+
+    # ── FIX: Baca SERVER JSON untuk per-interval data ────────────
+    srv_ivs = parse_udp_server_intervals(f'{RESULTS_UDP}/udp_uplink_server.json')
+    if srv_ivs and srv_ivs.get('loss_pct'):
+        ax_l.plot(srv_ivs['time'], srv_ivs['loss_pct'], color=C_UDP,
                   linewidth=LW_MAIN, alpha=ALPHA_LINE,
                   label='UDP Uplink (loss %)')
-        udp_loss = ivs['loss_pct']
+        udp_loss = srv_ivs['loss_pct']
+    else:
+        ivs = parse_intervals(d, 'UDP')
+        if ivs and ivs.get('loss_pct'):
+            ax_l.plot(ivs['time'], ivs['loss_pct'], color=C_UDP,
+                      linewidth=LW_MAIN, alpha=ALPHA_LINE,
+                      label='UDP Uplink (loss %)')
+            udp_loss = ivs['loss_pct']
 
-    add_handover_markers(ax_l, hw)
+    udp_end_loss = 0.0
+    if d and 'end' in d:
+        end_sum = d['end'].get('sum', {})
+        udp_end_loss = float(end_sum.get('lost_percent', 0))
+    # ─────────────────────────────────────────────────────────────
+
+    add_handover_markers(ax_l, hw_combined)
     style_ax(ax_l, ylabel='Packet Loss (%)', title='(a) Packet Loss Uplink vs Waktu')
     add_hw_legend_bottom(fig)
 
     tcp_avg = float(np.mean(tcp_loss)) if tcp_loss else 0.0
-    udp_avg = float(np.mean(udp_loss)) if udp_loss else 0.0
+    # ── FIX UDP LOSS: Gunakan END SUMMARY ────────────────────────
+    udp_avg = udp_end_loss if udp_end_loss > 0 else (
+        float(np.mean(udp_loss)) if udp_loss else 0.0
+    )
+    # ─────────────────────────────────────────────────────────────
 
     bars = ax_b.bar(['TCP Uplink', 'UDP Uplink'], [tcp_avg, udp_avg],
                     color=[C_TCP, C_UDP], width=0.5, edgecolor='white', linewidth=1.2)
@@ -506,8 +653,6 @@ def make_image6():
 
     plt.tight_layout()
     save_figure(fig, 'image6_packetloss_uplink')
-
-# ══ IMAGE 7: CWND TCP Uplink vs Downlink ══════════════════════════════════════
 
 def make_image7():
     hw_up = parse_handover(f'{RESULTS_TCP}/handover_uplink.csv')
@@ -567,7 +712,9 @@ def print_summary():
             path = f'{rdir}/{proto.lower()}_{direction}.json'
             data = load_iperf3(path)
             ivs  = parse_intervals(data, protocol=proto)
-            if not ivs:
+            if not ivs or not ivs.get('throughput_mbps'):
+                print(f'\n  {proto} {direction.capitalize()}:')
+                print(f'    ⚠ Data tidak tersedia atau corrupt')
                 continue
             tput = np.array(ivs['throughput_mbps'])
             print(f'\n  {proto} {direction.capitalize()}:')
@@ -578,8 +725,24 @@ def print_summary():
                 print(f'    Total retransmit     : {sum(ivs["retransmits"])} paket')
                 print(f'    Packet loss (est.)   : {np.mean(ivs["loss_pct"]):.3f}%')
             if proto == 'UDP':
-                print(f'    Packet loss          : {np.mean(ivs["loss_pct"]):.3f}%')
-                print(f'    Jitter rata-rata     : {np.mean(ivs["jitter_ms"]):.2f} ms')
+                # Coba baca server JSON untuk per-interval yang akurat
+                srv_path = f'{rdir}/{proto.lower()}_{direction}_server.json'
+                srv_ivs  = parse_udp_server_intervals(srv_path)
+                if srv_ivs and srv_ivs.get('loss_pct'):
+                    print(f'    Packet loss (per-iv) : {np.mean(srv_ivs["loss_pct"]):.3f}%')
+                    print(f'    Jitter rata-rata     : {np.mean(srv_ivs["jitter_ms"]):.2f} ms')
+                else:
+                    print(f'    Packet loss (per-iv) : {np.mean(ivs["loss_pct"]):.3f}% (client, mungkin 0)')
+                    print(f'    Jitter rata-rata     : {np.mean(ivs["jitter_ms"]):.2f} ms')
+                # ── FIX UDP LOSS: Tampilkan juga END SUMMARY dari server ─
+                try:
+                    end_sum = data.get('end', {}).get('sum', {})
+                    end_lost = end_sum.get('lost_packets', 0)
+                    end_pct  = end_sum.get('lost_percent', 0)
+                    print(f'    Packet loss (total)  : {end_pct:.3f}% ({end_lost} paket)')
+                except Exception:
+                    pass
+                # ─────────────────────────────────────────────────────────
 
         hw_up = parse_handover(f'{rdir}/handover_uplink.csv')
         hw_dn = parse_handover(f'{rdir}/handover_downlink.csv')
