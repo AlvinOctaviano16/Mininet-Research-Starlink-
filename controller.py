@@ -289,7 +289,8 @@ class StarlinkController(app_manager.RyuApp):
             # ─────────────────────────────────────────────────────────────────
             "dead_links": dead_links_list,
             "dead_ports": dead_ports_list,
-            "active_nodes": list(self.datapaths.keys()),
+            "active_nodes": sorted(
+                [f"s{dpid}" for dpid in self.datapaths.keys() if dpid not in (10, 11)]),
             "handover_transient": now < self.handover_transient_until,
             # ── QCS1 FIX: gunakan current_hw_type (bisa None) ───────────────
             "handover_type": current_hw_type
