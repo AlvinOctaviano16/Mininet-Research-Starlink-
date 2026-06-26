@@ -452,7 +452,230 @@
         }
         .sat-label.ingress-ut2 .sat-role { color: #66e5ff; 
         }
+        
+        /* ── Collapsible panel ──────────────────────────────────── */
+        .panel-header {
+            cursor: pointer; user-select: none;
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .panel-header .collapse-icon {
+            font-size: 11px; opacity: 0.55; transition: transform 0.25s;
+        }
+        .collapsed .panel-header .collapse-icon { transform: rotate(-90deg); }
+        .panel-body {
+            overflow: hidden; max-height: 900px; opacity: 1;
+            transition: max-height 0.3s ease, opacity 0.25s;
+        }
+        .collapsed .panel-body { max-height: 0 !important; opacity: 0; }
 
+        /* ── Layers / Control bar (atas tengah) ─────────────────── */
+        #layers-panel {
+            position: absolute; top: 14px; left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(135deg, rgba(0,10,20,0.92), rgba(0,25,50,0.88));
+            border: 1px solid rgba(0,255,204,0.35); border-radius: 6px;
+            padding: 9px 14px; pointer-events: auto;
+            box-shadow: 0 0 24px rgba(0,255,204,0.08);
+            display: flex; gap: 13px; align-items: center;
+            flex-wrap: wrap; max-width: 66vw;
+        }
+        #layers-panel .lp-title {
+            font-family: 'Orbitron', monospace; font-size: 9px;
+            color: #00ffcc; letter-spacing: 1.5px;
+        }
+        .layer-toggle {
+            display: flex; align-items: center; gap: 6px;
+            font-size: 10.5px; color: rgba(255,255,255,0.85);
+            cursor: pointer; user-select: none; white-space: nowrap;
+        }
+        .layer-toggle input {
+            appearance: none; -webkit-appearance: none;
+            width: 30px; height: 16px; background: rgba(255,255,255,0.15);
+            border-radius: 10px; position: relative; cursor: pointer;
+            transition: background 0.2s; flex-shrink: 0;
+        }
+        .layer-toggle input:checked { background: rgba(0,255,204,0.55); }
+        .layer-toggle input::after {
+            content: ''; position: absolute; top: 2px; left: 2px;
+            width: 12px; height: 12px; background: #fff;
+            border-radius: 50%; transition: transform 0.2s;
+        }
+        .layer-toggle input:checked::after { transform: translateX(14px); }
+        #label-overlay.labels-hidden { display: none; }
+
+        /* ── Constellation stats grid ───────────────────────────── */
+        .const-stats {
+            display: grid; grid-template-columns: 1fr 1fr;
+            gap: 6px 10px; margin-top: 4px;
+        }
+        .const-stat {
+            display: flex; flex-direction: column;
+            background: rgba(0,255,204,0.05);
+            border: 1px solid rgba(0,255,204,0.12);
+            border-radius: 4px; padding: 5px 8px;
+        }
+        .const-stat .cs-label {
+            font-size: 8px; color: rgba(0,255,204,0.6);
+            letter-spacing: 0.5px; text-transform: uppercase;
+        }
+        .const-stat .cs-value {
+            font-size: 15px; font-weight: 700; color: #fff;
+            font-family: 'Orbitron', monospace;
+        }
+        .const-stat .cs-value.cyan { color: #44ddff; }
+        .const-stat .cs-value.yellow { color: #ffdd00; }
+
+        /* ── Per-UT routing block ───────────────────────────────── */
+        .ut-block {
+            border-radius: 5px; padding: 8px 10px; margin: 7px 0;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .ut-block.ut1 { background: rgba(255,60,60,0.07); border-color: rgba(255,60,60,0.25); }
+        .ut-block.ut2 { background: rgba(68,221,255,0.07); border-color: rgba(68,221,255,0.25); }
+        .ut-title {
+            font-family: 'Orbitron', monospace; font-size: 9.5px;
+            letter-spacing: 1px; margin-bottom: 6px; font-weight: 700;
+        }
+        .ut-block.ut1 .ut-title { color: #ff6666; }
+        .ut-block.ut2 .ut-title { color: #44ddff; }
+        .ut-row {
+            display: flex; justify-content: space-between;
+            align-items: baseline; margin: 3px 0; font-size: 10.5px; gap: 8px;
+        }
+        .ut-k { color: rgba(255,255,255,0.5); flex-shrink: 0; }
+        .ut-v { color: #fff; font-weight: bold; text-align: right; word-break: break-word; }
+        .ut-v.mode-multi { color: #00ffcc; }
+        .ut-v.mode-bent  { color: #ffdd00; }
+        .ut-v.mode-none  { color: #ff4444; }
+        .egress-shared {
+            display: flex; justify-content: space-between; align-items: baseline;
+            margin-top: 8px; padding-top: 8px; gap: 8px;
+            border-top: 1px solid rgba(255,136,0,0.2); font-size: 10.5px;
+        }
+        .egress-shared .ut-k { color: #ff8800; }
+
+        /* ── Timeline Handover Panel ────────────────────────────── */
+        #timeline-panel {
+            position: absolute; bottom: 20px; left: 50%;
+            transform: translateX(-50%); width: 400px;
+            background: linear-gradient(135deg, rgba(0,10,20,0.92), rgba(0,25,50,0.88));
+            border: 1px solid rgba(0,255,204,0.3); border-radius: 6px;
+            padding: 12px 16px; pointer-events: auto;
+            box-shadow: 0 0 24px rgba(0,255,204,0.08), inset 0 0 30px rgba(0,0,0,0.4);
+        }
+        #timeline-panel h3 {
+            font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700;
+            color: #00ffcc; letter-spacing: 1.5px; text-transform: uppercase;
+            margin-bottom: 10px; border-bottom: 1px solid rgba(0,255,204,0.2);
+            padding-bottom: 8px;
+        }
+        .ho-stats-inline { opacity: 0.55; font-weight: 400; font-size: 9px; }
+        .ho-clear {
+            font-family: 'Orbitron', monospace; font-size: 8px;
+            color: rgba(255,255,255,0.45); cursor: pointer;
+            padding: 2px 6px; border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 3px; letter-spacing: 0.5px;
+        }
+        .ho-clear:hover { color: #ff6666; border-color: rgba(255,100,100,0.4); }
+        #ho-list { max-height: 156px; overflow-y: auto; }
+        #ho-list::-webkit-scrollbar { width: 5px; }
+        #ho-list::-webkit-scrollbar-thumb { background: rgba(0,255,204,0.25); border-radius: 3px; }
+        .ho-entry {
+            display: flex; align-items: center; gap: 8px;
+            padding: 4px 4px; font-size: 10.5px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .ho-time {
+            color: rgba(0,255,204,0.55); font-family: 'Share Tech Mono', monospace;
+            flex-shrink: 0; font-size: 10px;
+        }
+        .ho-badge {
+            font-family: 'Orbitron', monospace; font-size: 8px; font-weight: 700;
+            padding: 1px 5px; border-radius: 3px; letter-spacing: 0.5px;
+            flex-shrink: 0; width: 52px; text-align: center;
+        }
+        .ho-ut1    { background: rgba(255,60,60,0.2);  color: #ff6666; border: 1px solid rgba(255,60,60,0.4); }
+        .ho-ut2    { background: rgba(68,221,255,0.2); color: #44ddff; border: 1px solid rgba(68,221,255,0.4); }
+        .ho-egress { background: rgba(255,136,0,0.2);  color: #ff8800; border: 1px solid rgba(255,136,0,0.4); }
+        .ho-transition { color: #fff; font-weight: bold; font-family: 'Share Tech Mono', monospace; }
+        .ho-arrow { color: rgba(255,255,255,0.4); margin: 0 3px; }
+        .ho-empty {
+            color: rgba(255,255,255,0.35); font-size: 10px; text-align: center;
+            padding: 14px; font-style: italic;
+        }
+        @keyframes ho-flash { 0% { background: rgba(0,255,204,0.28); } 100% { background: transparent; } }
+        .ho-fresh { animation: ho-flash 1.6s ease-out; }
+
+        /* ── Hover Tooltip ──────────────────────────────────────── */
+        #hover-tooltip {
+            display: none; position: absolute;
+            background: linear-gradient(135deg, rgba(0,12,24,0.96), rgba(0,28,56,0.94));
+            border: 1px solid rgba(0,255,204,0.45); border-radius: 6px;
+            padding: 9px 12px; pointer-events: none; z-index: 30;
+            min-width: 180px; max-width: 240px;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.5), 0 0 16px rgba(0,255,204,0.12);
+            font-family: 'Share Tech Mono', monospace;
+        }
+        #hover-tooltip .ht-head {
+            display: flex; align-items: center; gap: 7px;
+            margin-bottom: 7px; padding-bottom: 6px;
+            border-bottom: 1px solid rgba(0,255,204,0.18);
+        }
+        #hover-tooltip .ht-dot {
+            width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+            box-shadow: 0 0 6px currentColor;
+        }
+        #hover-tooltip .ht-id {
+            font-family: 'Orbitron', monospace; font-size: 11px;
+            font-weight: 700; color: #fff;
+        }
+        #hover-tooltip .ht-role {
+            font-size: 8px; font-family: 'Orbitron', monospace;
+            letter-spacing: 0.5px; padding: 1px 5px; border-radius: 3px;
+            margin-left: auto; flex-shrink: 0;
+        }
+        #hover-tooltip .ht-name {
+            font-size: 9px; color: rgba(255,255,255,0.55); margin-bottom: 7px;
+        }
+        #hover-tooltip .ht-grid {
+            display: grid; grid-template-columns: auto 1fr; gap: 3px 10px;
+            font-size: 10px;
+        }
+        #hover-tooltip .ht-k { color: rgba(0,255,204,0.6); }
+        #hover-tooltip .ht-v { color: #fff; font-weight: bold; text-align: right; }
+        #hover-tooltip .ht-elev-bar {
+            margin-top: 7px; height: 4px; border-radius: 2px;
+            background: rgba(255,255,255,0.12); overflow: hidden;
+        }
+        #hover-tooltip .ht-elev-fill {
+            height: 100%; border-radius: 2px;
+            background: linear-gradient(to right, #ff8800, #00ffcc);
+            transition: width 0.1s;
+        }
+
+       /* ── Mini-Chart Delay ───────────────────────────────────── */
+        #delay-chart-panel {
+            position: absolute; left: 14px; bottom: 320px; width: 280px;
+            background: linear-gradient(135deg, rgba(0,10,20,0.92), rgba(0,25,50,0.88));
+            border: 1px solid rgba(0,255,204,0.3); border-radius: 6px;
+            padding: 12px 14px; pointer-events: auto;
+            box-shadow: 0 0 24px rgba(0,255,204,0.08), inset 0 0 30px rgba(0,0,0,0.4);
+        }
+        #delay-chart-panel h3 {
+            font-family: 'Orbitron', monospace; font-size: 10px; font-weight: 700;
+            color: #00ffcc; letter-spacing: 1.5px; text-transform: uppercase;
+            margin-bottom: 8px; border-bottom: 1px solid rgba(0,255,204,0.2);
+            padding-bottom: 7px;
+        }
+        .dc-legend { display: flex; gap: 14px; margin-bottom: 6px; font-size: 9.5px; }
+        .dc-leg-item { display: flex; align-items: center; gap: 5px; }
+        .dc-leg-line { width: 14px; height: 2.5px; border-radius: 2px; }
+        .dc-leg-val { margin-left: auto; font-weight: bold; font-family: 'Orbitron', monospace; }
+        #delay-svg { width: 100%; height: 70px; display: block; }
+        .dc-axis-label {
+            font-size: 8px; fill: rgba(255,255,255,0.35);
+            font-family: 'Share Tech Mono', monospace;
+        }
 
     </style>
 </head>
@@ -461,70 +684,94 @@
 <div id="cesiumContainer"></div>
 <div id="label-overlay"></div>
 <div id="hud">
+    <!-- Layers / Control Bar -->
+    <div id="layers-panel">
+        <span class="lp-title">LAYERS</span>
+        <label class="layer-toggle"><input type="checkbox" id="tg-routes" checked>Rute ISL</label>
+        <label class="layer-toggle"><input type="checkbox" id="tg-isl-idle" checked>ISL Idle</label>
+        <label class="layer-toggle"><input type="checkbox" id="tg-signals" checked>Sinyal</label>
+        <label class="layer-toggle"><input type="checkbox" id="tg-labels" checked>Label</label>
+        <label class="layer-toggle"><input type="checkbox" id="tg-idle-sats" checked>Satelit Idle</label>
+    </div>
     <!-- Status Panel -->
-    <div id="status-panel">
-        <h3><span id="connection-dot"></span><span id="panel-title">Radar Aktif</span></h3>
-        <div class="stat-row">
-            <span class="stat-label">Status</span>
-            <span class="stat-value green" id="stat-status">Menunggu data...</span>
-        </div>
-        <div class="stat-row">
-            <span class="stat-label">Satelit Terlihat</span>
-            <span class="stat-value green" id="stat-count">—</span>
-        </div>
-        <div class="stat-row">
-            <span class="stat-label">Timestamp</span>
-            <span class="stat-value" id="stat-time">—</span>
-        </div>
-        <div class="stat-row">
-            <span class="stat-label">Ingress Aktif</span>
-            <span class="stat-value red" id="stat-ingress">—</span>
-        </div>
-        <div class="stat-row">
-            <span class="stat-label">Egress Aktif</span>
-            <span class="stat-value orange" id="stat-egress">—</span>
-        </div>
-        <div class="stat-row">
-            <span class="stat-label">Ingress UT2</span>
-            <span class="stat-value" id="stat-ingress-ut2" style="color:#44ddff;">—</span>
-        </div>
-        <div class="stat-row">
-            <span class="stat-label">Dead Links</span>
-            <span class="stat-value yellow" id="stat-dead-links">—</span>
-        </div>
-        <div class="stat-row">
-            <span class="stat-label">Routing Mode</span>
-            <span class="stat-value green" id="stat-routing-mode">—</span>
-        </div>
-        <div id="ctrl-offline-banner">
-            ⚠ CONTROLLER OFFLINE<br>Data Mininet tidak tersedia
-        </div>
-        <!-- QCS1: Banner khusus saat bent-pipe aktif -->
-        <div id="bent-pipe-banner">
-            ⚠ BENT-PIPE MODE AKTIF<br>Single satellite relay — no ISL
+    <!-- Status Panel -->
+    <div id="status-panel" class="panel">
+        <h3 class="panel-header" onclick="togglePanel('status-panel')">
+            <span><span id="connection-dot"></span><span id="panel-title">Radar Aktif</span></span>
+            <span class="collapse-icon">▾</span>
+        </h3>
+        <div class="panel-body">
+            <div class="stat-row">
+                <span class="stat-label">Status</span>
+                <span class="stat-value green" id="stat-status">Menunggu data...</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Satelit Terlihat</span>
+                <span class="stat-value green" id="stat-count">—</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Timestamp</span>
+                <span class="stat-value" id="stat-time">—</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Routing Mode</span>
+                <span class="stat-value green" id="stat-routing-mode">—</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Dead Links</span>
+                <span class="stat-value yellow" id="stat-dead-links">—</span>
+            </div>
+
+            <!-- Konstelasi stats -->
+            <div style="margin-top:10px;border-top:1px solid rgba(0,255,204,0.15);padding-top:8px;">
+                <div style="font-size:9px;color:rgba(0,255,204,0.6);letter-spacing:1px;margin-bottom:6px;">AKTIVITAS KONSTELASI</div>
+                <div class="const-stats">
+                    <div class="const-stat"><span class="cs-label">Satelit Terlihat</span><span class="cs-value" id="cs-active">—</span></div>
+                    <div class="const-stat"><span class="cs-label">Relay Aktif</span><span class="cs-value yellow" id="cs-relay">—</span></div>
+                    <div class="const-stat"><span class="cs-label">ISL Link Aktif</span><span class="cs-value cyan" id="cs-isl">—</span></div>
+                    <div class="const-stat"><span class="cs-label">Hops UT1 / UT2</span><span class="cs-value" id="cs-hops">—</span></div>
+                </div>
+            </div>
+
+            <div id="ctrl-offline-banner">
+                ⚠ CONTROLLER OFFLINE<br>Data Mininet tidak tersedia
+            </div>
+            <div id="bent-pipe-banner">
+                ⚠ BENT-PIPE MODE AKTIF<br>Single satellite relay — no ISL
+            </div>
         </div>
     </div>
 
-    <!-- Handover Panel -->
-    <div id="handover-panel">
-        <h3>⇄ Handover Info</h3>
-        <div class="handover-row">
-            <span class="handover-badge badge-ingress">INGRESS</span>
-            <span class="handover-text" id="hw-ingress">—</span>
+   <!-- Routing Per-Terminal Panel -->
+    <div id="handover-panel" class="panel">
+        <h3 class="panel-header" onclick="togglePanel('handover-panel')">
+            <span>⇄ Routing Per-Terminal</span>
+            <span class="collapse-icon">▾</span>
+        </h3>
+        <div class="panel-body">
+            <div class="ut-block ut1">
+                <div class="ut-title">▸ UT1 · Makassar</div>
+                <div class="ut-row"><span class="ut-k">Ingress</span><span class="ut-v" id="ut1-ingress">—</span></div>
+                <div class="ut-row"><span class="ut-k">Mode</span><span class="ut-v" id="ut1-mode">—</span></div>
+                <div class="ut-row"><span class="ut-k">Path</span><span class="ut-v" id="ut1-path">—</span></div>
+                <div class="ut-row"><span class="ut-k">Delay ISL</span><span class="ut-v" id="ut1-delay">—</span></div>
+            </div>
+            <div class="ut-block ut2">
+                <div class="ut-title">▸ UT2 · Pare-Pare</div>
+                <div class="ut-row"><span class="ut-k">Ingress</span><span class="ut-v" id="ut2-ingress">—</span></div>
+                <div class="ut-row"><span class="ut-k">Mode</span><span class="ut-v" id="ut2-mode">—</span></div>
+                <div class="ut-row"><span class="ut-k">Path</span><span class="ut-v" id="ut2-path">—</span></div>
+                <div class="ut-row"><span class="ut-k">Delay ISL</span><span class="ut-v" id="ut2-delay">—</span></div>
+            </div>
+            <div class="egress-shared">
+                <span class="ut-k">Egress (shared)</span>
+                <span class="ut-v" id="hw-egress-shared">—</span>
+            </div>
+            <div class="handover-row" id="hw-dead-row" style="display:none;margin-top:8px;">
+                <span class="handover-badge badge-dead">DEAD</span>
+                <span class="handover-text" id="hw-dead">—</span>
+            </div>
         </div>
-        <div class="handover-row">
-            <span class="handover-badge badge-egress">EGRESS</span>
-            <span class="handover-text" id="hw-egress">—</span>
-        </div>
-        <div class="handover-row">
-            <span class="handover-badge badge-route">ROUTE</span>
-            <span class="handover-text" id="hw-route">—</span>
-        </div>
-        <div class="handover-row" id="hw-dead-row" style="display:none;">
-            <span class="handover-badge badge-dead">DEAD</span>
-            <span class="handover-text" id="hw-dead">—</span>
-        </div>
-        <div class="delay-value" id="hw-delay">— ms ISL delay</div>
     </div>
 
     <!-- Legend -->
@@ -575,6 +822,47 @@
         </div>
     </div>
 
+    <!-- Timeline Handover -->
+    <div id="timeline-panel" class="panel">
+        <h3 class="panel-header" onclick="togglePanel('timeline-panel')">
+            <span>⟳ Timeline Handover <span class="ho-stats-inline">· <span id="ho-count">0</span> events · <span id="ho-rate">0/min</span></span></span>
+            <span style="display:flex;gap:8px;align-items:center;">
+                <span class="ho-clear" onclick="event.stopPropagation();clearHandoverLog();">CLEAR</span>
+                <span class="collapse-icon">▾</span>
+            </span>
+        </h3>
+        <div class="panel-body">
+            <div id="ho-list"><div class="ho-empty">Belum ada handover terekam…</div></div>
+        </div>
+    </div>
+
+    <!-- Mini-Chart Delay -->
+    <div id="delay-chart-panel" class="panel">
+        <h3 class="panel-header" onclick="togglePanel('delay-chart-panel')">
+            <span>📈 Delay Real-Time</span>
+            <span class="collapse-icon">▾</span>
+        </h3>
+        <div class="panel-body">
+            <div class="dc-legend">
+                <div class="dc-leg-item">
+                    <span class="dc-leg-line" style="background:#ffee00;"></span>UT1
+                    <span class="dc-leg-val" id="dc-ut1" style="color:#ffee00;">— ms</span>
+                </div>
+                <div class="dc-leg-item">
+                    <span class="dc-leg-line" style="background:#44ddff;"></span>UT2
+                    <span class="dc-leg-val" id="dc-ut2" style="color:#44ddff;">— ms</span>
+                </div>
+            </div>
+            <svg id="delay-svg" viewBox="0 0 280 70" preserveAspectRatio="none">
+                <line x1="0" y1="35" x2="280" y2="35" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+                <polyline id="dc-line-ut1" fill="none" stroke="#ffee00" stroke-width="1.8" points=""/>
+                <polyline id="dc-line-ut2" fill="none" stroke="#44ddff" stroke-width="1.8" points=""/>
+                <text class="dc-axis-label" id="dc-ymax" x="3" y="10">— ms</text>
+                <text class="dc-axis-label" x="3" y="68">0 ms</text>
+            </svg>
+        </div>
+    </div>
+
     <!-- Source badge & Tick -->
     <div id="source-badge" class="offline">CTRL OFFLINE</div>
     <div id="tick-badge">TICK <span id="tick-num">0</span></div>
@@ -598,6 +886,24 @@
         <div class="info-row"><span>Jarak GW</span><span class="info-val" id="si-dist-gw">—</span></div>
         <div class="info-row"><span>ISL Aktif</span><span class="info-val" id="si-isl-count">—</span></div>
         <div class="info-row"><span>Peran</span><span class="info-val" id="si-role">—</span></div>
+    </div>
+
+    <!-- Hover Tooltip -->
+    <div id="hover-tooltip">
+        <div class="ht-head">
+            <span class="ht-dot" id="ht-dot"></span>
+            <span class="ht-id" id="ht-id">—</span>
+            <span class="ht-role" id="ht-role">—</span>
+        </div>
+        <div class="ht-name" id="ht-name">—</div>
+        <div class="ht-grid">
+            <span class="ht-k">Elevasi</span>      <span class="ht-v" id="ht-elev">—</span>
+            <span class="ht-k">Altitude</span>     <span class="ht-v" id="ht-alt">—</span>
+            <span class="ht-k">Jarak UT1</span>    <span class="ht-v" id="ht-dist-user">—</span>
+            <span class="ht-k">Jarak GW</span>     <span class="ht-v" id="ht-dist-gw">—</span>
+            <span class="ht-k">ISL Aktif</span>    <span class="ht-v" id="ht-isl">—</span>
+        </div>
+        <div class="ht-elev-bar"><div class="ht-elev-fill" id="ht-elev-fill" style="width:0%"></div></div>
     </div>
 </div>
 
@@ -688,6 +994,13 @@
     let ingressUt2Id   = null;
     let activeRouteUt2 = [];
     let egressUt2Id    = null;
+    let prevIngressId = null, prevEgressId = null, prevIngressUt2Id = null;
+    let handoverInitialized = false;
+    let handoverLog = [];   // {ts, label, from, to}
+
+    // ── Mini-chart delay state ───────────────────────────────────
+    const DELAY_HISTORY_MAX = 40;   // ~40 detik jejak
+    let delayHistUt1 = [], delayHistUt2 = [];
 
     function updateHtmlLabels(sats) {
         const overlay = document.getElementById('label-overlay');
@@ -964,6 +1277,34 @@
         return total;
     }
 
+    // ── Update mini-chart delay ──────────────────────────────────
+    // Mendorong delay terbaru ke buffer, lalu menggambar sparkline.
+    // Skala Y auto (max dari kedua seri, minimal 20ms agar tidak flat).
+    function updateDelayChart(d1, d2) {
+        delayHistUt1.push(d1); delayHistUt2.push(d2);
+        if (delayHistUt1.length > DELAY_HISTORY_MAX) delayHistUt1.shift();
+        if (delayHistUt2.length > DELAY_HISTORY_MAX) delayHistUt2.shift();
+
+        document.getElementById('dc-ut1').textContent =
+            d1 > 0 ? d1.toFixed(2) + ' ms' : (ctrlOnline ? 'bent-pipe' : '— ms');
+        document.getElementById('dc-ut2').textContent =
+            d2 > 0 ? d2.toFixed(2) + ' ms' : (ctrlOnline ? 'bent-pipe' : '— ms');
+
+        const W = 280, H = 70, pad = 4;
+        const all = [...delayHistUt1, ...delayHistUt2].filter(v => v > 0);
+        const yMax = Math.max(20, ...all) * 1.15;
+        document.getElementById('dc-ymax').textContent = yMax.toFixed(0) + ' ms';
+
+        const toPoints = hist => hist.map((v, i) => {
+            const x = pad + (i / (DELAY_HISTORY_MAX - 1)) * (W - 2 * pad);
+            const y = H - pad - (v / yMax) * (H - 2 * pad);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(' ');
+
+        document.getElementById('dc-line-ut1').setAttribute('points', toPoints(delayHistUt1));
+        document.getElementById('dc-line-ut2').setAttribute('points', toPoints(delayHistUt2));
+    }
+
     // ── Main update function ───────────────────────────────────────
     async function fetchAPI() {
         // ── QH1 FIX: Cegah eksekusi concurrent ───────────────────
@@ -1008,16 +1349,22 @@
                 routingMode = 'multi-hop';
                 ingressUt2Id   = null;
                 egressUt2Id    = null;
+                ['ut1','ut2'].forEach(p => {
+                    document.getElementById(p+'-ingress').textContent = '—';
+                    document.getElementById(p+'-mode').textContent = '—';
+                    document.getElementById(p+'-mode').className = 'ut-v';
+                    document.getElementById(p+'-path').textContent = '—';
+                    document.getElementById(p+'-delay').textContent = '—';
+                });
+                document.getElementById('hw-egress-shared').textContent = '—';
+                ['cs-active','cs-relay','cs-isl','cs-hops'].forEach(id =>
+                    document.getElementById(id).textContent = '—');
                 activeRouteUt2 = [];
                 updateControllerOfflineUI();
-                document.getElementById('stat-ingress').textContent    = '—';
-                document.getElementById('stat-egress').textContent     = '—';
-                document.getElementById('stat-ingress-ut2').textContent = '—';
+                handoverInitialized = false;
+                renderHandoverTimeline();
+                updateDelayChart(0, 0);
                 document.getElementById('stat-dead-links').textContent = '—';
-                document.getElementById('hw-ingress').textContent      = '—';
-                document.getElementById('hw-egress').textContent       = '—';
-                document.getElementById('hw-route').textContent        = 'Controller tidak aktif';
-                document.getElementById('hw-delay').textContent        = '— ms ISL delay';
                 document.getElementById('hw-dead-row').style.display   = 'none';
             } else {
                 ctrlOnline  = true;
@@ -1060,64 +1407,18 @@
                 statusEl.textContent = `Online — ${count} satelit`;
                 statusEl.className   = 'stat-value green';
 
-                document.getElementById('stat-ingress').textContent =
-                    ingressId && sats[ingressId]
-                        ? `${ingressId} (${sats[ingressId].name})`
-                        : (ingressId || '—');
-
-                document.getElementById('stat-egress').textContent =
-                    egressId && sats[egressId]
-                        ? `${egressId} (${sats[egressId].name})`
-                        : (egressId || '—');
-                
-                document.getElementById('stat-ingress-ut2').textContent =
-                    ingressUt2Id && sats[ingressUt2Id]
-                        ? `${ingressUt2Id} (${sats[ingressUt2Id].name})`
-                        : (ingressUt2Id || '—');
-
                 document.getElementById('stat-dead-links').textContent =
                     deadLinks.length > 0
                         ? `${deadLinks.length / 2} link putus`
                         : 'Semua normal';
 
-                if (ingressId && sats[ingressId]) {
-                    const inTraj = sats[ingressId].trajectory[0];
-                    document.getElementById('hw-ingress').innerHTML =
-                        `<span class="hl-red">${ingressId.toUpperCase()}</span> (${sats[ingressId].name})<br>` +
-                        `Elevasi: <span class="hl-white">${inTraj.elevation_deg.toFixed(2)}°</span>` +
-                        ` | Dist: <span class="hl-white">${inTraj.distance_user_km.toFixed(1)} km</span>`;
-                }
-
-                if (egressId && sats[egressId]) {
-                    const egTraj = sats[egressId].trajectory[0];
-                    document.getElementById('hw-egress').innerHTML =
-                        `<span class="hl-orange">${egressId.toUpperCase()}</span> (${sats[egressId].name})<br>` +
-                        `Jarak ke GW: <span class="hl-white">${egTraj.distance_gw_km.toFixed(2)} km</span>`;
-                }
-
-                // ── QCS1: Tampilkan label bent-pipe di panel route ─
-                if (routingMode === 'bent-pipe') {
-                    document.getElementById('hw-route').innerHTML =
-                        `<span class="hl-yellow">⚠ BENT-PIPE</span> ` +
-                        `<span class="hl-dim">— single satellite relay</span>`;
-                    document.getElementById('hw-delay').textContent = 'Direct relay — no ISL';
-                } else if (activeRoute.length > 0) {
-                    const routeNames = activeRoute.map(id =>
-                        sats[id]
-                            ? `<span class="${id === ingressId ? 'hl-red' : id === egressId ? 'hl-orange' : 'hl-yellow'}">${sats[id].name}</span>`
-                            : id
-                    );
-                    document.getElementById('hw-route').innerHTML = routeNames.join(' → ');
-                    const totalDelayMs = calcRouteTotalDelay(sats, activeRoute);
-                    document.getElementById('hw-delay').textContent =
-                        totalDelayMs > 0
-                            ? `${totalDelayMs.toFixed(2)} ms  ISL delay`
-                            : '— ms ISL delay';
-                } else {
-                    document.getElementById('hw-route').textContent = '—';
-                    document.getElementById('hw-delay').textContent = '— ms ISL delay';
-                }
-                // ─────────────────────────────────────────────────
+                // ── Routing per-terminal (UT1 & UT2 dipisah) ──────
+                fillUT('ut1', ingressId, activeRoute, sats);
+                fillUT('ut2', ingressUt2Id, activeRouteUt2, sats);
+                document.getElementById('hw-egress-shared').innerHTML =
+                    egressId && sats[egressId]
+                        ? `${egressId} (${sats[egressId].name}) · <span class="hl-white">${sats[egressId].trajectory[0].distance_gw_km.toFixed(0)} km</span>`
+                        : '—';
 
                 // ── QH4 FIX: Deduplikasi dead links sebelum render ─
                 // MASALAH LAMA: dead_links disimpan dua arah di controller
@@ -1139,6 +1440,13 @@
 
                 // Update deadLinks ke versi deduplikasi untuk render di bawah
                 deadLinks = uniqueDeadLinks;
+                updateConstellationStats(count);
+                if (!stateData.state_stale) detectHandovers();
+                renderHandoverTimeline();
+                updateDelayChart(
+                    calcRouteTotalDelay(sats, activeRoute),
+                    calcRouteTotalDelay(sats, activeRouteUt2));
+                renderHoverTooltip();
             }
 
             // ── Remove old dynamic entities ──────────────────────
@@ -1208,9 +1516,11 @@
                     labelBg    = new Cesium.Color(0, 0.02, 0.06, 0.72);
                 }
 
+                const isIdleSat = !isIngress && !isEgress && !isIngressUt2 && !isEgressUt2 && !isRelay;
                 const satEntity = viewer.entities.add({
                     id:       s_id + '_sat',
                     position: satPos,
+                    show:     !isIdleSat || showIdleSats,
                     point: {
                         pixelSize:    dotSize,
                         color:        dotColor,
@@ -1222,7 +1532,7 @@
             }
 
             // ── Garis Sinyal ──────────────────────────────────────
-            if (ctrlOnline) {
+            if (ctrlOnline && showSignals) {
                 if (ingressId && posMap[ingressId]) {
                     signalEntities.push(makeSignalLine(userPos, posMap[ingressId], COL_SIG_USER, 5.0));
                 }
@@ -1246,7 +1556,7 @@
             // BENAR-BENAR dipilih controller untuk routing.
             const deadSet = new Set(deadLinks.map(([a, b]) => `${a}:${b}`));
 
-            for (const [a, b] of activeIslEdges) {
+            for (const [a, b] of (showIslIdle ? activeIslEdges : [])) {
                 if (!posMap[a] || !posMap[b]) continue;
                 const isDead = deadSet.has(`${a}:${b}`) || deadSet.has(`${b}:${a}`);
                 if (isDead) continue;
@@ -1254,7 +1564,7 @@
             }
 
             // ── Rute ISL aktif ────────────────────────────────────
-            if (ctrlOnline && activeRoute.length >= 2) {
+             if (ctrlOnline && showRoutes && activeRoute.length >= 2) {
                 for (let i = 0; i < activeRoute.length - 1; i++) {
                     const a = activeRoute[i], b = activeRoute[i + 1];
                     if (posMap[a] && posMap[b]) {
@@ -1264,7 +1574,7 @@
             }
 
             // ── Rute ISL aktif UT2 (Pare-Pare → GW) — CYAN ────────
-            if (ctrlOnline && activeRouteUt2.length >= 2) {
+            if (ctrlOnline && showRoutes && activeRouteUt2.length >= 2) {
                 for (let i = 0; i < activeRouteUt2.length - 1; i++) {
                     const a = activeRouteUt2[i], b = activeRouteUt2[i + 1];
                     if (posMap[a] && posMap[b]) {
@@ -1275,12 +1585,12 @@
 
             // ── Downlink egress → Gateway (lengkapi rantai rute) ──
             // UT1: egress satellite → Gateway (kuning, samakan rute UT1)
-            if (ctrlOnline && egressId && posMap[egressId]) {
+            if (ctrlOnline && showRoutes && egressId && posMap[egressId]) {
                 signalEntities.push(makeEgressDownlink(
                     posMap[egressId], COL_ISL_ACTIVE.withAlpha(0.9), 6.0));
             }
             // UT2: egress satellite → Gateway (cyan, samakan rute UT2)
-            if (ctrlOnline && egressUt2Id && posMap[egressUt2Id]) {
+            if (ctrlOnline && showRoutes && egressUt2Id && posMap[egressUt2Id]) {
                 signalEntities.push(makeEgressDownlink(
                     posMap[egressUt2Id],
                     Cesium.Color.fromCssColorString('#44ddff').withAlpha(0.9), 5.0));
@@ -1455,6 +1765,74 @@
         }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
+    // ── Hover tooltip: deteksi satelit di bawah kursor ───────────
+    // MOUSE_MOVE picking. Saat kursor di atas titik satelit, simpan
+    // ID-nya (hoveredSatId) lalu render. Render dipisah agar bisa
+    // dipanggil ulang tiap tick → tooltip live update walau kursor diam.
+    const tooltipEl = document.getElementById('hover-tooltip');
+    let hoveredSatId = null;
+    let lastMouseX = 0, lastMouseY = 0;
+
+    function renderHoverTooltip() {
+        const sats = window._lastSatsData;
+        if (!hoveredSatId || !sats || !sats[hoveredSatId]) {
+            tooltipEl.style.display = 'none';
+            return;
+        }
+        const sat  = sats[hoveredSatId];
+        const traj = sat.trajectory[0];
+        const info = satRoleInfo(hoveredSatId);
+        const islCount = activeIslEdges.filter(([a, b]) => a === hoveredSatId || b === hoveredSatId).length;
+
+        document.getElementById('ht-id').textContent       = hoveredSatId.toUpperCase();
+        document.getElementById('ht-name').textContent     = sat.name;
+        document.getElementById('ht-dot').style.color      = info.color;
+        document.getElementById('ht-dot').style.background = info.color;
+        const roleEl = document.getElementById('ht-role');
+        roleEl.textContent      = info.role;
+        roleEl.style.background  = info.color + '33';
+        roleEl.style.color       = info.color;
+        document.getElementById('ht-elev').textContent      = traj.elevation_deg.toFixed(2) + '°';
+        document.getElementById('ht-alt').textContent       = traj.altitude_km.toFixed(1) + ' km';
+        document.getElementById('ht-dist-user').textContent = traj.distance_user_km.toFixed(1) + ' km';
+        document.getElementById('ht-dist-gw').textContent   = traj.distance_gw_km.toFixed(1) + ' km';
+        document.getElementById('ht-isl').textContent       = islCount + ' link';
+        const pct = Math.max(0, Math.min(100, ((traj.elevation_deg - 25) / 65) * 100));
+        document.getElementById('ht-elev-fill').style.width = pct + '%';
+
+        tooltipEl.style.display = 'block';
+        const pad = 16;
+        const tw = tooltipEl.offsetWidth, th = tooltipEl.offsetHeight;
+        let x = lastMouseX + pad, y = lastMouseY + pad;
+        if (x + tw > window.innerWidth)  x = lastMouseX - tw - pad;
+        if (y + th > window.innerHeight) y = lastMouseY - th - pad;
+        tooltipEl.style.left = x + 'px';
+        tooltipEl.style.top  = y + 'px';
+    }
+
+    handler.setInputAction(function(movement) {
+        lastMouseX = movement.endPosition.x;
+        lastMouseY = movement.endPosition.y;
+        const sats = window._lastSatsData;
+        if (!sats) { hoveredSatId = null; tooltipEl.style.display = 'none'; return; }
+
+        const picked = viewer.scene.pick(movement.endPosition);
+        let satId = null;
+        if (Cesium.defined(picked) && picked.id && picked.id.id &&
+                picked.id.id.endsWith('_sat')) {
+            satId = picked.id.id.replace('_sat', '');
+        }
+        hoveredSatId = (satId && sats[satId]) ? satId : null;
+        viewer.scene.canvas.style.cursor = hoveredSatId ? 'pointer' : 'default';
+        renderHoverTooltip();
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+
+    // Sembunyikan tooltip + lepas hover saat kamera digerakkan.
+    viewer.camera.changed.addEventListener(() => {
+        hoveredSatId = null;
+        tooltipEl.style.display = 'none';
+    });
+
     viewer.scene.preRender.addEventListener(() => {
         const sats = window._lastSatsData;
         if (sats) {
@@ -1467,6 +1845,124 @@
     //   → dua panggilan tidak terkoordinasi, bisa overlap
     // SESUDAH: fetchAPI() tunggal, lalu setTimeout rekursif di dalam
     //   → dijamin sequential, tidak pernah overlap
+
+    // ── Collapsible panels ───────────────────────────────────────
+    function togglePanel(id) {
+        document.getElementById(id).classList.toggle('collapsed');
+    }
+
+    // ── Layer visibility flags + wiring ──────────────────────────
+    let showRoutes = true, showIslIdle = true, showSignals = true,
+        showLabels = true, showIdleSats = true;
+    function wireToggle(id, fn) {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', () => fn(el.checked));
+    }
+    wireToggle('tg-routes',    v => showRoutes = v);
+    wireToggle('tg-isl-idle',  v => showIslIdle = v);
+    wireToggle('tg-signals',   v => showSignals = v);
+    wireToggle('tg-labels',    v => document.getElementById('label-overlay')
+                                    .classList.toggle('labels-hidden', !v));
+    wireToggle('tg-idle-sats', v => showIdleSats = v);
+
+    // ── Statistik konstelasi ─────────────────────────────────────
+    function updateConstellationStats(satCount) {
+        document.getElementById('cs-active').textContent = satCount;
+        document.getElementById('cs-isl').textContent = activeIslEdges.length;
+        const relays = new Set();
+        if (activeRoute.length > 2)
+            for (let i = 1; i < activeRoute.length - 1; i++) relays.add(activeRoute[i]);
+        if (activeRouteUt2.length > 2)
+            for (let i = 1; i < activeRouteUt2.length - 1; i++) relays.add(activeRouteUt2[i]);
+        document.getElementById('cs-relay').textContent = relays.size;
+        const h = r => r.length >= 2 ? (r.length - 1) : (r.length === 1 ? 0 : '—');
+        document.getElementById('cs-hops').textContent = `${h(activeRoute)} / ${h(activeRouteUt2)}`;
+    }
+
+    // ── Isi panel routing per-UT ─────────────────────────────────
+    function fillUT(prefix, ingressSatId, route, sats) {
+        const ing = document.getElementById(prefix + '-ingress');
+        const mode = document.getElementById(prefix + '-mode');
+        const path = document.getElementById(prefix + '-path');
+        const delay = document.getElementById(prefix + '-delay');
+        if (!ingressSatId || !sats[ingressSatId]) {
+            ing.textContent = '—';
+            mode.textContent = 'NO ROUTE'; mode.className = 'ut-v mode-none';
+            path.textContent = '—'; delay.textContent = '—';
+            return;
+        }
+        const t = sats[ingressSatId].trajectory[0];
+        ing.innerHTML = `${ingressSatId} <span style="opacity:.55">${t.elevation_deg.toFixed(1)}°</span>`;
+        const m = route.length <= 1 ? 'BENT-PIPE' : 'MULTI-HOP';
+        mode.textContent = m;
+        mode.className = 'ut-v ' + (m === 'MULTI-HOP' ? 'mode-multi' : 'mode-bent');
+        path.textContent = route.length >= 1 ? route.join(' → ') : '—';
+        const d = calcRouteTotalDelay(sats, route);
+        delay.textContent = d > 0 ? `${d.toFixed(2)} ms`
+                          : (route.length === 1 ? 'direct (bent-pipe)' : '—');
+    }
+
+    // ── Deteksi & catat handover ─────────────────────────────────
+    // Membandingkan ingress/egress antar-tick. Saat berubah → catat
+    // sebagai event handover. Inisialisasi pertama TIDAK dicatat
+    // (itu akuisisi awal, bukan handover).
+    function pushHandover(label, from, to) {
+        handoverLog.unshift({ ts: Date.now(), label, from, to });
+        if (handoverLog.length > 100) handoverLog.pop();
+    }
+    function detectHandovers() {
+        if (!handoverInitialized) {
+            prevIngressId    = ingressId;
+            prevEgressId     = egressId;
+            prevIngressUt2Id = ingressUt2Id;
+            handoverInitialized = true;
+            return;
+        }
+        if (ingressId     !== prevIngressId)    pushHandover('UT1', prevIngressId, ingressId);
+        if (ingressUt2Id  !== prevIngressUt2Id) pushHandover('UT2', prevIngressUt2Id, ingressUt2Id);
+        if (egressId      !== prevEgressId)     pushHandover('EGRESS', prevEgressId, egressId);
+        prevIngressId    = ingressId;
+        prevEgressId     = egressId;
+        prevIngressUt2Id = ingressUt2Id;
+    }
+
+    function clearHandoverLog() {
+        handoverLog = [];
+        renderHandoverTimeline();
+    }
+    function renderHandoverTimeline() {
+        const now = Date.now();
+        const recent = handoverLog.filter(e => now - e.ts < 60000).length;
+        document.getElementById('ho-count').textContent = handoverLog.length;
+        document.getElementById('ho-rate').textContent  = recent + '/min';
+        const list = document.getElementById('ho-list');
+        if (handoverLog.length === 0) {
+            list.innerHTML = '<div class="ho-empty">Belum ada handover terekam…</div>';
+            return;
+        }
+        list.innerHTML = handoverLog.map((e, i) => {
+            const time = new Date(e.ts).toLocaleTimeString('en-GB');
+            const cls  = e.label === 'UT1' ? 'ho-ut1' : e.label === 'UT2' ? 'ho-ut2' : 'ho-egress';
+            const fresh = (i === 0 && now - e.ts < 1800) ? ' ho-fresh' : '';
+            return `<div class="ho-entry${fresh}">
+                <span class="ho-time">${time}</span>
+                <span class="ho-badge ${cls}">${e.label}</span>
+                <span class="ho-transition">${e.from || '∅'}<span class="ho-arrow">→</span>${e.to || '∅'}</span>
+            </div>`;
+        }).join('');
+    }
+
+    // ── Tentukan peran + warna satelit (dipakai tooltip) ─────────
+    function satRoleInfo(satId) {
+        if (satId === ingressId)        return { role: 'INGRESS UT1', color: '#ff3333' };
+        if (satId === egressId)         return { role: 'EGRESS',      color: '#ff8800' };
+        if (satId === ingressUt2Id)     return { role: 'INGRESS UT2', color: '#44ddff' };
+        if (satId === egressUt2Id)      return { role: 'EGRESS UT2',  color: '#44ddff' };
+        if (activeRoute.includes(satId) ||
+            activeRouteUt2.includes(satId)) return { role: 'RELAY',   color: '#ffee00' };
+        return { role: 'IDLE', color: '#888888' };
+    }
+
     fetchAPI();
     // ─────────────────────────────────────────────────────────────
 </script>
