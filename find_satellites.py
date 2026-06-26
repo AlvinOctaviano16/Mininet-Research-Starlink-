@@ -22,6 +22,7 @@ def run_live_tracker():
 
     # Lokasi User Terminal & Gateway (Makassar)
     makassar    = wgs84.latlon(-5.233164,  119.502933)
+    parepare    = wgs84.latlon(-4.013778, 119.622667)
     gateway_loc = wgs84.latlon(-5.172707,  119.433159)
 
     json_filename = "mesh_ephemeris_dynamic.json"
@@ -177,6 +178,18 @@ def run_live_tracker():
                 diff_gw = sat - gateway_loc
                 _, _, dist_gw = diff_gw.at(skyfield_t).altaz()
 
+                # ── UT2 FIX: Hitung metrik dari Pare-Pare ────────────
+                # MASALAH: Sebelumnya hanya UT1 (Makassar) yang punya
+                # data elevation dan distance. UT2 di Pare-Pare butuh
+                # data sendiri untuk handover dan TC netem.
+                #
+                # SOLUSI: Hitung diff_ut2 untuk setiap satelit.
+                # Elevation dan distance UT2 ditulis ke JSON agar
+                # controller bisa pilih ingress berbeda per UT.
+                diff_ut2 = sat - parepare
+                alt_ut2, _, dist_ut2 = diff_ut2.at(skyfield_t).altaz()
+                # ─────────────────────────────────────────────────────
+
                 subpoint = sat.at(skyfield_t).subpoint()
                 lat_deg = subpoint.latitude.degrees
                 lon_deg = subpoint.longitude.degrees
@@ -194,9 +207,13 @@ def run_live_tracker():
                     "name": sat.name,
                     "trajectory": [{
                         "time_offset_sec":   0,
-                        "elevation_deg":     round(item['elevation'], 2),
-                        "distance_user_km":  round(item['dist_user'], 2),
+                        "elevation_deg":     round(item['elevation'], 2),   # dari UT1 (Makassar)
+                        "distance_user_km":  round(item['dist_user'], 2),   # dari UT1 (Makassar)
                         "distance_gw_km":    round(dist_gw.km, 2),
+                        # ── UT2 FIX: Field baru untuk UT2 (Pare-Pare) ────
+                        "elevation_ut2_deg":  round(alt_ut2.degrees, 2),
+                        "distance_ut2_km":    round(dist_ut2.km, 2),
+                        # ─────────────────────────────────────────────────
                         "latitude":          round(lat_deg, 4),
                         "longitude":         round(lon_deg, 4),
                         "altitude_km":       round(alt_km, 2),

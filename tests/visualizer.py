@@ -42,6 +42,8 @@ matplotlib.rcParams.update({
 RESULTS_TCP = 'results/tcp'
 RESULTS_UDP = 'results/udp'
 OUTPUT_DIR  = 'results'
+RESULTS_TCP_U2U = 'results/tcp_u2u'
+RESULTS_UDP_U2U = 'results/udp_u2u'
 
 # ══ Warna ═════════════════════════════════════════════════════════════════════
 
@@ -54,6 +56,11 @@ C_HW_EGRESS  = '#27ae60'
 C_HW_INGRESS = '#2980b9'
 C_HW_FULL    = '#e74c3c'
 C_HW_RELAY   = '#95a5a6'
+# Warna Scenario C (4 seri harus mudah dibedakan)
+C_U2U_TCP_FWD = '#1a6faf'   # biru   — TCP UT1→UT2
+C_U2U_TCP_REV = '#16a085'   # teal   — TCP UT2→UT1
+C_U2U_UDP_FWD = '#c0392b'   # merah  — UDP UT1→UT2
+C_U2U_UDP_REV = '#e67e22'   # oranye — UDP UT2→UT1
 
 ALPHA_LINE = 0.85
 LW_MAIN    = 1.5
@@ -345,6 +352,42 @@ def add_hw_legend_bottom(fig):
                bbox_to_anchor=(0.02, -0.10))
 
 # ══ IMAGE 1: Throughput DOWNLINK ══════════════════════════════════════════════
+
+def _compute_xlim(time_arrays, default=35, margin=1.05):
+    """Batas x-axis dari data aktual — mendukung test 30s maupun 180s."""
+    max_t = 0
+    for arr in time_arrays:
+        if arr is not None and len(arr) > 0:
+            max_t = max(max_t, max(arr))
+    return max_t * margin if max_t > 0 else default
+
+
+def add_handover_markers_u2u(ax, events_dict, show_count=True):
+    """
+    Garis handover TANPA label legend → legend data tetap bersih
+    (hanya berisi seri TCP/UDP). Key handover ada di legend bawah.
+    Ringkasan jumlah handover ditaruh sebagai subtitle di atas plot
+    agar tidak menutupi data.
+    """
+    style_map = {
+        'egress':  (C_HW_EGRESS,  '--'),
+        'ingress': (C_HW_INGRESS, '--'),
+        'full':    (C_HW_FULL,    '-'),
+        'relay':   (C_HW_RELAY,   ':'),
+    }
+    for hw_type, (color, ls) in style_map.items():
+        for t in events_dict.get(hw_type, []):
+            ax.axvline(x=t, color=color, linestyle=ls,
+                       linewidth=LW_HV, alpha=0.55, label='_nolegend_')
+
+    if show_count and events_dict.get('all'):
+        txt = (f"Σ handover: {len(events_dict.get('all', []))}   "
+               f"(Full:{len(events_dict.get('full', []))}  "
+               f"Ingress:{len(events_dict.get('ingress', []))}  "
+               f"Egress:{len(events_dict.get('egress', []))}  "
+               f"Relay:{len(events_dict.get('relay', []))})")
+        ax.text(0.5, 1.015, txt, transform=ax.transAxes,
+                fontsize=8.5, ha='center', va='bottom', color='#555555')
 
 def make_image1():
     hw_tcp = parse_handover(f'{RESULTS_TCP}/handover_downlink.csv')
@@ -705,6 +748,285 @@ def make_image7():
     plt.tight_layout()
     save_figure(fig, 'image7_cwnd')
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  SCENARIO C — UT1 ↔ UT2 (via Gateway Hairpin)
+#  Rute: UT → Satelit → Gateway → Satelit → UT
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _hw_u2u_tcp():
+    """Gabung handover dari kedua arah TCP Scenario C."""
+    a = parse_handover(f'{RESULTS_TCP_U2U}/handover_ut1_to_ut2.csv')
+    b = parse_handover(f'{RESULTS_TCP_U2U}/handover_ut2_to_ut1.csv')
+    return {k: a.get(k, []) + b.get(k, [])
+            for k in ('egress', 'ingress', 'full', 'relay', 'all')}
+
+
+def make_image8():
+    """Throughput TCP — UT1→UT2 vs UT2→UT1."""
+    hw = _hw_u2u_tcp()
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 8 — Throughput TCP UT1↔UT2 (Antar Pengguna via Hairpin)\n'
+        'Rute hairpin: UT → Satelit → Gateway → Satelit → UT'
+    )
+    fwd_avg = rev_avg = 0.0
+    times_all = []
+    for label, jf, color, is_fwd in [
+        ('TCP UT1→UT2', 'tcp_ut1_to_ut2.json', C_U2U_TCP_FWD, True),
+        ('TCP UT2→UT1', 'tcp_ut2_to_ut1.json', C_U2U_TCP_REV, False),
+    ]:
+        ivs = parse_intervals(load_iperf3(f'{RESULTS_TCP_U2U}/{jf}'), 'TCP')
+        if ivs:
+            ax_l.plot(ivs['time'], ivs['throughput_mbps'],
+                      color=color, linewidth=LW_MAIN, alpha=ALPHA_LINE, label=label)
+            avg = float(np.mean(ivs['throughput_mbps']))
+            times_all.append(ivs['time'])
+            if is_fwd: fwd_avg = avg
+            else: rev_avg = avg
+
+    add_handover_markers_u2u(ax_l, hw)
+    style_ax(ax_l, ylabel='Throughput (Mbps)',
+             title='(a) Throughput TCP vs Waktu', xlim_max=_compute_xlim(times_all))
+    add_hw_legend_bottom(fig)
+
+    labels = ['UT1→UT2', 'UT2→UT1']
+    bars = ax_b.bar(labels, [fwd_avg, rev_avg],
+                    color=[C_U2U_TCP_FWD, C_U2U_TCP_REV], width=0.5,
+                    edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars)
+    style_bar_ax(ax_b, 'Rata-rata Throughput (Mbps)',
+                 '(b) Rata-rata Throughput TCP', labels)
+    plt.tight_layout()
+    save_figure(fig, 'image8_throughput_tcp_u2u')
+
+
+def make_image9():
+    """Throughput UDP video call — dua stream paralel."""
+    hw = parse_handover(f'{RESULTS_UDP_U2U}/handover_bidir.csv')
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 9 — Throughput UDP Video Call UT1↔UT2 (Dua Stream Paralel)\n'
+        'Kedua pengguna mengirim stream video bersamaan'
+    )
+    fwd_avg = rev_avg = 0.0
+    times_all = []
+    for label, sjf, color, is_fwd in [
+        ('UDP UT1→UT2', 'udp_c2s_server.json', C_U2U_UDP_FWD, True),
+        ('UDP UT2→UT1', 'udp_s2c_server.json', C_U2U_UDP_REV, False),
+    ]:
+        # Throughput dari SERVER JSON = data yang benar-benar diterima
+        srv = parse_udp_server_intervals(f'{RESULTS_UDP_U2U}/{sjf}')
+        if srv and srv.get('throughput_mbps'):
+            ax_l.plot(srv['time'], srv['throughput_mbps'],
+                      color=color, linewidth=LW_MAIN, alpha=ALPHA_LINE, label=label)
+            avg = float(np.mean(srv['throughput_mbps']))
+            times_all.append(srv['time'])
+            if is_fwd: fwd_avg = avg
+            else: rev_avg = avg
+
+    ax_l.axhline(15, color='#bdc3c7', linestyle='--', linewidth=0.9,
+                 alpha=0.6, label='Target (15 Mbps)')
+    add_handover_markers_u2u(ax_l, hw)
+    style_ax(ax_l, ylabel='Throughput (Mbps)',
+             title='(a) Throughput UDP vs Waktu', xlim_max=_compute_xlim(times_all))
+    add_hw_legend_bottom(fig)
+
+    labels = ['UT1→UT2', 'UT2→UT1']
+    bars = ax_b.bar(labels, [fwd_avg, rev_avg],
+                    color=[C_U2U_UDP_FWD, C_U2U_UDP_REV], width=0.5,
+                    edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars)
+    style_bar_ax(ax_b, 'Rata-rata Throughput (Mbps)',
+                 '(b) Rata-rata Throughput UDP', labels)
+    plt.tight_layout()
+    save_figure(fig, 'image9_throughput_udp_u2u')
+
+
+def make_image10():
+    """Latency RTT UT↔UT — TCP kedua arah + UDP video call."""
+    hw_udp = parse_handover(f'{RESULTS_UDP_U2U}/handover_bidir.csv')
+    hw = _hw_u2u_tcp()
+    hw = {k: hw.get(k, []) + hw_udp.get(k, [])
+          for k in ('egress', 'ingress', 'full', 'relay', 'all')}
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 10 — Latency (RTT) UT1↔UT2 via Hairpin\n'
+        'RTT mengukur pulang-pergi penuh: UT → Sat → GW → Sat → UT'
+    )
+    series = [
+        ('TCP UT1→UT2', f'{RESULTS_TCP_U2U}/ping_ut1_to_ut2.log',
+         f'{RESULTS_TCP_U2U}/t_start_ut1_to_ut2.txt', C_U2U_TCP_FWD),
+        ('TCP UT2→UT1', f'{RESULTS_TCP_U2U}/ping_ut2_to_ut1.log',
+         f'{RESULTS_TCP_U2U}/t_start_ut2_to_ut1.txt', C_U2U_TCP_REV),
+        ('UDP Video Call', f'{RESULTS_UDP_U2U}/ping_bidir.log',
+         f'{RESULTS_UDP_U2U}/t_start_bidir.txt', C_U2U_UDP_FWD),
+    ]
+    rows, times_all = [], []
+    for label, plog, tstart, color in series:
+        t, r = parse_ping(plog, t_start_file=tstart)
+        if t:
+            ax_l.plot(t, r, color=color, linewidth=0.9, alpha=ALPHA_LINE, label=label)
+            rows.append((label, float(np.mean(r)), color)); times_all.append(t)
+        else:
+            rows.append((label, 0.0, color))
+
+    add_handover_markers_u2u(ax_l, hw)
+    style_ax(ax_l, ylabel='RTT (ms)', title='(a) Latency vs Waktu',
+             xlim_max=_compute_xlim(times_all))
+    add_hw_legend_bottom(fig)
+
+    labels = [r[0].replace('TCP ', 'TCP\n').replace('UDP ', 'UDP\n') for r in rows]
+    bars = ax_b.bar(range(len(labels)), [r[1] for r in rows],
+                    color=[r[2] for r in rows], width=0.6,
+                    edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars)
+    style_bar_ax(ax_b, 'Rata-rata RTT (ms)', '(b) Rata-rata Latency', labels)
+    plt.tight_layout()
+    save_figure(fig, 'image10_latency_u2u')
+
+
+def make_image11():
+    """Packet loss UT↔UT — TCP (retransmit est.) + UDP (server-side)."""
+    hw_udp = parse_handover(f'{RESULTS_UDP_U2U}/handover_bidir.csv')
+    hw = _hw_u2u_tcp()
+    hw = {k: hw.get(k, []) + hw_udp.get(k, [])
+          for k in ('egress', 'ingress', 'full', 'relay', 'all')}
+    fig, ax_l, ax_b = make_fig_2col(
+        'Image 11 — Packet Loss UT1↔UT2 via Hairpin\n'
+        'TCP: estimasi dari retransmit | UDP: loss sejati dari sisi penerima'
+    )
+    blabels, bvals, bcols, times_all = [], [], [], []
+
+    for jf, color, bl, lbl in [
+        ('tcp_ut1_to_ut2.json', C_U2U_TCP_FWD, 'TCP\nUT1→UT2', 'TCP UT1→UT2 (retx %)'),
+        ('tcp_ut2_to_ut1.json', C_U2U_TCP_REV, 'TCP\nUT2→UT1', 'TCP UT2→UT1 (retx %)'),
+    ]:
+        ivs = parse_intervals(load_iperf3(f'{RESULTS_TCP_U2U}/{jf}'), 'TCP')
+        if ivs and ivs.get('loss_pct'):
+            ax_l.plot(ivs['time'], ivs['loss_pct'], color=color,
+                      linewidth=LW_MAIN, alpha=ALPHA_LINE, label=lbl)
+            blabels.append(bl); bvals.append(float(np.mean(ivs['loss_pct']))); bcols.append(color)
+            times_all.append(ivs['time'])
+
+    for cjf, sjf, color, bl, lbl in [
+        ('udp_c2s.json', 'udp_c2s_server.json', C_U2U_UDP_FWD, 'UDP\nUT1→UT2', 'UDP UT1→UT2 (loss %)'),
+        ('udp_s2c.json', 'udp_s2c_server.json', C_U2U_UDP_REV, 'UDP\nUT2→UT1', 'UDP UT2→UT1 (loss %)'),
+    ]:
+        srv = parse_udp_server_intervals(f'{RESULTS_UDP_U2U}/{sjf}')
+        if srv and srv.get('loss_pct'):
+            ax_l.plot(srv['time'], srv['loss_pct'], color=color,
+                      linewidth=LW_MAIN, alpha=ALPHA_LINE, label=lbl)
+            times_all.append(srv['time'])
+            data = load_iperf3(f'{RESULTS_UDP_U2U}/{cjf}')
+            end_loss = float(data['end'].get('sum', {}).get('lost_percent', 0)) if (data and 'end' in data) else 0.0
+            val = end_loss if end_loss > 0 else float(np.mean(srv['loss_pct']))
+            blabels.append(bl); bvals.append(val); bcols.append(color)
+
+    add_handover_markers_u2u(ax_l, hw)
+    style_ax(ax_l, ylabel='Packet Loss (%)', title='(a) Packet Loss vs Waktu',
+             xlim_max=_compute_xlim(times_all))
+    add_hw_legend_bottom(fig)
+
+    bars = ax_b.bar(range(len(blabels)), bvals, color=bcols, width=0.6,
+                    edgecolor='white', linewidth=1.2)
+    add_bar_labels(ax_b, bars, fmt='{:.3f}')
+    style_bar_ax(ax_b, 'Rata-rata Packet Loss (%)', '(b) Rata-rata Packet Loss', blabels)
+    ax_b.annotate('*TCP: estimasi retransmit', xy=(0.04, 0.96),
+                  xycoords='axes fraction', fontsize=7.5, color='gray', va='top')
+    plt.tight_layout()
+    save_figure(fig, 'image11_packetloss_u2u')
+
+
+def make_image12():
+    """TCP CWND UT↔UT — UT1→UT2 vs UT2→UT1."""
+    hw = _hw_u2u_tcp()
+    fig, ax = plt.subplots(figsize=(13, 6))
+    fig.suptitle(
+        'Image 12 — TCP Congestion Window (CWND) UT1↔UT2\n'
+        'Perilaku CWND saat handover pada rute hairpin antar-pengguna',
+        fontsize=11, fontweight='bold', y=1.02
+    )
+    times_all = []
+    for filepath, color, label in [
+        (f'{RESULTS_TCP_U2U}/cwnd_ut1_to_ut2.log', C_U2U_TCP_FWD, 'CWND UT1→UT2'),
+        (f'{RESULTS_TCP_U2U}/cwnd_ut2_to_ut1.log', C_U2U_TCP_REV, 'CWND UT2→UT1'),
+    ]:
+        times, cwnds = parse_cwnd(filepath)
+        if times:
+            ax.plot(times, cwnds, color=color, linewidth=LW_MAIN,
+                    alpha=ALPHA_LINE, label=label)
+            times_all.append(times)
+            if len(times) > 5:
+                try:
+                    p = np.poly1d(np.polyfit(times, cwnds, 3))
+                    ax.plot(times, p(times), color=color,
+                            linewidth=0.8, linestyle=':', alpha=0.45)
+                except Exception:
+                    pass
+
+    add_handover_markers_u2u(ax, hw)
+    ax.yaxis.set_major_locator(ticker.MaxNLocator(integer=True))
+    style_ax(ax, ylabel='CWND (segmen)',
+             title='TCP Congestion Window vs Waktu', xlim_max=_compute_xlim(times_all))
+    fig.legend(handles=handover_legend_handles(), loc='lower center', ncol=4,
+               fontsize=8.5, frameon=True, edgecolor='#cccccc',
+               bbox_to_anchor=(0.5, -0.10))
+    plt.tight_layout()
+    save_figure(fig, 'image12_cwnd_u2u')
+
+
+def print_summary_u2u():
+    print('\n' + '═' * 62)
+    print('  RINGKASAN SCENARIO C — UT1 ↔ UT2 (Hairpin)')
+    print('═' * 62)
+
+    for label, jf in [('TCP UT1→UT2', 'tcp_ut1_to_ut2.json'),
+                      ('TCP UT2→UT1', 'tcp_ut2_to_ut1.json')]:
+        ivs = parse_intervals(load_iperf3(f'{RESULTS_TCP_U2U}/{jf}'), 'TCP')
+        print(f'\n  {label}:')
+        if ivs and ivs.get('throughput_mbps'):
+            t = np.array(ivs['throughput_mbps'])
+            print(f'    Throughput rata-rata : {t.mean():.2f} Mbps')
+            print(f'    Min / Max            : {t.min():.2f} / {t.max():.2f} Mbps')
+            print(f'    Total retransmit     : {sum(ivs["retransmits"])} paket')
+        else:
+            print('    ⚠ Data tidak tersedia')
+
+    for label, cjf, sjf in [
+        ('UDP UT1→UT2', 'udp_c2s.json', 'udp_c2s_server.json'),
+        ('UDP UT2→UT1', 'udp_s2c.json', 'udp_s2c_server.json'),
+    ]:
+        data = load_iperf3(f'{RESULTS_UDP_U2U}/{cjf}')
+        srv  = parse_udp_server_intervals(f'{RESULTS_UDP_U2U}/{sjf}')
+        print(f'\n  {label}:')
+        if srv and srv.get('throughput_mbps'):
+            t = np.array(srv['throughput_mbps'])
+            print(f'    Throughput rata-rata : {t.mean():.2f} Mbps')
+            print(f'    Jitter rata-rata     : {np.mean(srv["jitter_ms"]):.2f} ms')
+        if data and 'end' in data:
+            end = data['end'].get('sum', {})
+            print(f'    Packet loss (total)  : {end.get("lost_percent", 0):.3f}% '
+                  f'({end.get("lost_packets", 0)} paket)')
+
+    print('\n  Latency (RTT) UT↔UT:')
+    for label, plog, tstart in [
+        ('TCP UT1→UT2', f'{RESULTS_TCP_U2U}/ping_ut1_to_ut2.log', f'{RESULTS_TCP_U2U}/t_start_ut1_to_ut2.txt'),
+        ('TCP UT2→UT1', f'{RESULTS_TCP_U2U}/ping_ut2_to_ut1.log', f'{RESULTS_TCP_U2U}/t_start_ut2_to_ut1.txt'),
+        ('UDP VideoCall', f'{RESULTS_UDP_U2U}/ping_bidir.log', f'{RESULTS_UDP_U2U}/t_start_bidir.txt'),
+    ]:
+        _, r = parse_ping(plog, t_start_file=tstart)
+        if r:
+            print(f'    {label:14s}: {np.mean(r):.2f} ms (min {min(r):.2f}, max {max(r):.2f})')
+
+    print('\n  Handover Scenario C:')
+    for label, csv in [
+        ('TCP C1 (UT1→UT2)', f'{RESULTS_TCP_U2U}/handover_ut1_to_ut2.csv'),
+        ('TCP C2 (UT2→UT1)', f'{RESULTS_TCP_U2U}/handover_ut2_to_ut1.csv'),
+        ('UDP Video Call',   f'{RESULTS_UDP_U2U}/handover_bidir.csv'),
+    ]:
+        hw = parse_handover(csv)
+        print(f'    {label:18s}: {len(hw["all"])} total '
+              f'(full={len(hw["full"])}, ingress={len(hw["ingress"])}, '
+              f'egress={len(hw["egress"])}, relay={len(hw["relay"])})')
+    print('\n' + '═' * 62)
+
 # ══ Summary ═══════════════════════════════════════════════════════════════════
 
 def print_summary():
@@ -768,16 +1090,20 @@ def main():
     print('Membuat 7 visualisasi terpisah...\n')
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-    make_image1()
-    make_image2()
-    make_image3()
-    make_image4()
     make_image5()
     make_image6()
     make_image7()
 
+    # ── Scenario C: UT1 ↔ UT2 ────────────────────────────────────
+    make_image8()
+    make_image9()
+    make_image10()
+    make_image11()
+    make_image12()
+
     print('\nSemua gambar tersimpan di folder results/')
     print_summary()
+    print_summary_u2u()
 
 
 if __name__ == '__main__':

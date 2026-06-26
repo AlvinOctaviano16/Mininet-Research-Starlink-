@@ -31,15 +31,16 @@ from datetime import datetime
 
 # ══ Konfigurasi ═══════════════════════════════════════════════════════════════
 
-DURATION      = 180       # detik per arah per protokol
+DURATION      = 30       # detik per arah per protokol
 UDP_BITRATE_UP   = '15M'       # target bitrate UDP (simulasi HD video call)
 UDP_BITRATE_DOWN = '100M'  # 67% kapasitas downlink (150Mbps)
 PING_INTERVAL = '0.2'      # interval ping dalam detik (resolusi per 200ms)
 CWND_INTERVAL = 1.0        # interval polling ss -tin dalam detik
 HW_INTERVAL   = 0.5        # interval polling controller_state.json
 
-USER_IP = '10.0.0.1'
-GW_IP   = '10.0.0.254'
+USER_IP  = '10.0.0.1'
+USER2_IP = '10.0.0.2'      # UT2 Pare-Pare
+GW_IP    = '10.0.0.254'
 
 # FIX #4: Path absolut iperf3 agar ditemukan di dalam Mininet namespace.
 # PATH di namespace tidak selalu sama dengan PATH di terminal host.
@@ -51,14 +52,17 @@ IPERF3_BIN = _shutil.which('iperf3') or '/usr/bin/iperf3'
 CTRL_STATE  = 'controller_state.json'
 RESULTS_TCP = 'results/tcp'
 RESULTS_UDP = 'results/udp'
+RESULTS_TCP_U2U = 'results/tcp_u2u'   # Scenario C: UT1↔UT2 TCP
+RESULTS_UDP_U2U = 'results/udp_u2u'   # Scenario C: UT1↔UT2 UDP bidir
 
 # ══ Setup ═════════════════════════════════════════════════════════════════════
 
 def setup_directories():
     """Buat folder hasil jika belum ada."""
-    for d in [RESULTS_TCP, RESULTS_UDP]:
+    for d in [RESULTS_TCP, RESULTS_UDP, RESULTS_TCP_U2U, RESULTS_UDP_U2U]:
         os.makedirs(d, exist_ok=True)
-    print(f'[SETUP] Direktori hasil siap: {RESULTS_TCP}/, {RESULTS_UDP}/')
+    print(f'[SETUP] Direktori hasil siap: {RESULTS_TCP}/, {RESULTS_UDP}/, '
+          f'{RESULTS_TCP_U2U}/, {RESULTS_UDP_U2U}/')
 
 
 def wait_for_controller(timeout=30):
@@ -447,6 +451,107 @@ def run_one_direction(client, server, server_ip, client_ip,
 
 # ══ Skenario TCP ══════════════════════════════════════════════════════════════
 
+def run_udp_bidir(client, server, server_ip, results_dir, duration, bitrate):
+    """
+    Simulasi video call: DUA stream UDP unidirectional paralel.
+    
+    Alih-alih iperf3 --bidir (yang rapuh saat handover karena control
+    channel TCP-nya sensitif), kita jalankan dua iperf3 UDP terpisah:
+      Stream 1: client → server (port 5201)
+      Stream 2: server → client (port 5202)
+    
+    Keduanya berjalan BERSAMAAN, mensimulasikan dua orang yang saling
+    mengirim video stream. Lebih robust dan lebih realistis.
+
+    Output:
+        udp_c2s.json  — stream client→server (UT1→UT2)
+        udp_s2c.json  — stream server→client (UT2→UT1)
+    """
+    client_ip_self = USER_IP  # client = user (UT1)
+
+    # Bersihkan dulu
+    server.cmd(f'pkill -9 -f {IPERF3_BIN} 2>/dev/null')
+    client.cmd(f'pkill -9 -f {IPERF3_BIN} 2>/dev/null')
+    time.sleep(0.5)
+
+    # ── Start DUA server: satu di tiap sisi ──────────────────────
+    # Server A di `server` (UT2) port 5201 → terima stream client→server
+    s2c_json_a = f'{results_dir}/udp_c2s_server.json'
+    server.cmd(f'{IPERF3_BIN} -s -1 -p 5201 -J > {s2c_json_a} 2>/dev/null &')
+    # Server B di `client` (UT1) port 5202 → terima stream server→client
+    c2s_json_b = f'{results_dir}/udp_s2c_server.json'
+    client.cmd(f'{IPERF3_BIN} -s -1 -p 5202 -J > {c2s_json_b} 2>/dev/null &')
+    time.sleep(2)
+
+    # ── Monitor threads ──────────────────────────────────────────
+    stop_event = threading.Event()
+    shared_t_start = time.time()
+    print(f'[DEBUG] shared_t_start = {shared_t_start:.6f}')
+    with open(f'{results_dir}/t_start_bidir.txt', 'w') as f:
+        f.write(f'{shared_t_start:.6f}\n')
+
+    threads = [
+        threading.Thread(
+            target=run_ping,
+            args=(client, server_ip, f'{results_dir}/ping_bidir.log',
+                  stop_event, shared_t_start),
+            name='ping-bidir', daemon=True
+        ),
+        threading.Thread(
+            target=handover_watcher,
+            args=(f'{results_dir}/handover_bidir.csv',
+                  stop_event, shared_t_start),
+            name='watcher-bidir', daemon=True
+        ),
+    ]
+    for t in threads:
+        t.start()
+
+    # ── Jalankan DUA client paralel dalam thread ─────────────────
+    def _run_client(node, target_ip, port, out_json):
+        err = out_json + '.err'
+        cmd = (f'{IPERF3_BIN} -c {target_ip} -p {port} -t {duration} -i 1 -J '
+               f'-u -b {bitrate} --get-server-output > {out_json} 2>{err}')
+        p = node.popen(cmd, shell=True)
+        p.wait()
+
+    c2s_json = f'{results_dir}/udp_c2s.json'  # UT1 → UT2
+    s2c_json = f'{results_dir}/udp_s2c.json'  # UT2 → UT1
+
+    print(f'[UDP] Video call: 2 stream UDP paralel ({duration}s)...')
+    client_threads = [
+        threading.Thread(target=_run_client,
+                         args=(client, server_ip, 5201, c2s_json), daemon=True),
+        threading.Thread(target=_run_client,
+                         args=(server, client_ip_self, 5202, s2c_json), daemon=True),
+    ]
+    for t in client_threads:
+        t.start()
+    for t in client_threads:
+        t.join(timeout=duration + 30)
+
+    # Validasi
+    for tag, jf in [('UT1→UT2', c2s_json), ('UT2→UT1', s2c_json)]:
+        try:
+            with open(jf, 'r') as f:
+                data = json.load(f)
+            if 'error' in data:
+                print(f'[ERROR] {tag} iperf3 error: {data["error"]}')
+            else:
+                n = len(data.get('intervals', []))
+                print(f'[UDP] {tag}: selesai ({n} interval). → {jf}')
+        except Exception as e:
+            print(f'[ERROR] {tag} output tidak valid: {e}')
+
+    # Stop monitor
+    stop_event.set()
+    for t in threads:
+        t.join(timeout=10)
+
+    server.cmd('pkill -9 -f iperf3 2>/dev/null')
+    client.cmd('pkill -9 -f iperf3 2>/dev/null')
+    time.sleep(2)
+
 def run_tcp_scenario(user, gateway):
     print('\n' + '═'*62)
     print('  SKENARIO 1 — TCP BASELINE  (Simulasi File Transfer)')
@@ -519,6 +624,55 @@ def run_udp_scenario(user, gateway):
 
     print('\n[UDP] ✅ Skenario UDP selesai.\n')
 
+# ══ Skenario C — UT1 ↔ UT2 (via Gateway Hairpin) ═════════════════════════════
+
+def run_ut_to_ut_scenario(user, user2):
+    print('\n' + '═'*62)
+    print('  SKENARIO C — UT1 ↔ UT2  (Komunikasi Antar User Terminal)')
+    print('  Arsitektur: UT1 → sat → GW → sat → UT2 (hairpin)')
+    print(f'  TCP: 2 arah sequential | UDP: bidir (video call)')
+    print('═'*62)
+
+    # ── TCP C1: UT1 → UT2 (user kirim, user2 ACK) ────────────────
+    print(f'\n[TCP] ── C1: UT1 → UT2 (user → user2) ──')
+    run_one_direction(
+        client=user, server=user2,
+        server_ip=USER2_IP, client_ip=USER_IP,
+        protocol='TCP', label='ut1_to_ut2',
+        results_dir=RESULTS_TCP_U2U,
+        duration=DURATION,
+        enable_cwnd=True
+    )
+
+    print('[TCP] Jeda 5 detik sebelum arah balik...')
+    time.sleep(5)
+
+    # ── TCP C2: UT2 → UT1 (user2 kirim, user ACK) ────────────────
+    print(f'\n[TCP] ── C2: UT2 → UT1 (user2 → user) ──')
+    run_one_direction(
+        client=user2, server=user,
+        server_ip=USER_IP, client_ip=USER2_IP,
+        protocol='TCP', label='ut2_to_ut1',
+        results_dir=RESULTS_TCP_U2U,
+        duration=DURATION,
+        enable_cwnd=True
+    )
+
+    print('[TCP] Jeda 10 detik sebelum UDP video call...')
+    time.sleep(10)
+
+    # ── UDP bidir: video call simulation ─────────────────────────
+    print(f'\n[UDP] ── Video Call (UT1 ↔ UT2 bidir, {UDP_BITRATE_UP}bps) ──')
+    run_udp_bidir(
+        client=user, server=user2,
+        server_ip=USER2_IP,
+        results_dir=RESULTS_UDP_U2U,
+        duration=DURATION,
+        bitrate=UDP_BITRATE_UP
+    )
+
+    print('\n[C] ✅ Skenario UT1↔UT2 selesai.\n')
+
 # ══ Entry Point (dijalankan via exec() dari Mininet CLI) ══════════════════════
 
 print('\n' + '═'*62)
@@ -547,12 +701,15 @@ else:
         raise SystemExit(1)
 
     _user    = _net_ref.get('user')
+    _user2   = _net_ref.get('user2')
     _gateway = _net_ref.get('gateway')
 
     cleanup(_user, _gateway)
+    _user2.cmd('pkill -9 -f iperf3 2>/dev/null')
 
     _t_total_start = time.time()
 
+    # ── Scenario A: UT1 ↔ GW ─────────────────────────────────────
     run_tcp_scenario(_user, _gateway)
 
     print('[INFO] Jeda 10 detik sebelum skenario UDP...')
@@ -560,12 +717,21 @@ else:
 
     run_udp_scenario(_user, _gateway)
 
+    # ── Scenario C: UT1 ↔ UT2 ────────────────────────────────────
+    print('[INFO] Jeda 10 detik sebelum skenario UT-to-UT...')
+    time.sleep(10)
+
+    run_ut_to_ut_scenario(_user, _user2)
+
     _elapsed = round(time.time() - _t_total_start)
     print('\n' + '═'*62)
     print('  ✅ SEMUA TEST SELESAI')
     print(f'  Total waktu: {_elapsed}s (~{_elapsed//60}m{_elapsed%60}s)')
-    print(f'  Hasil TCP : {RESULTS_TCP}/')
-    print(f'  Hasil UDP : {RESULTS_UDP}/')
+    print(f'  Hasil TCP (UT↔GW)  : {RESULTS_TCP}/')
+    print(f'  Hasil UDP (UT↔GW)  : {RESULTS_UDP}/')
+    print(f'  Hasil TCP (UT↔UT)  : {RESULTS_TCP_U2U}/')
+    print(f'  Hasil UDP (UT↔UT)  : {RESULTS_UDP_U2U}/')
     print('  Langkah selanjutnya:')
     print('    python3 tests/visualizer.py')
     print('═'*62 + '\n')
+
