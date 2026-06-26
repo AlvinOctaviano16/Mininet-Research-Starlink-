@@ -437,6 +437,23 @@
             color: #ffbb55;
             border: 1px solid rgba(255, 180, 80, 0.4);
         }
+
+        .ground-label.user2 {
+            color: #44ddff;
+            border: 1px solid rgba(68, 221, 255, 0.4);
+        }
+
+        /* Sinyal UT2 (biru cyan agar beda dari UT1 yang merah) */
+        .sat-label.ingress-ut2 {
+            background: rgba(68, 221, 255, 0.18);
+            border-color: rgba(68, 221, 255, 0.45);
+        }
+        .sat-label.ingress-ut2 .sat-id { color: #44ddff; 
+        }
+        .sat-label.ingress-ut2 .sat-role { color: #66e5ff; 
+        }
+
+
     </style>
 </head>
 <body>
@@ -466,6 +483,10 @@
         <div class="stat-row">
             <span class="stat-label">Egress Aktif</span>
             <span class="stat-value orange" id="stat-egress">—</span>
+        </div>
+        <div class="stat-row">
+            <span class="stat-label">Ingress UT2</span>
+            <span class="stat-value" id="stat-ingress-ut2" style="color:#44ddff;">—</span>
         </div>
         <div class="stat-row">
             <span class="stat-label">Dead Links</span>
@@ -533,8 +554,16 @@
             <span>Sinyal Gateway</span>
         </div>
         <div class="legend-item">
+            <div class="legend-line" style="background:linear-gradient(to right,#44ddff,#ff2222);"></div>
+            <span>Sinyal User Terminal 2 (Pare-Pare)</span>
+        </div>
+        <div class="legend-item">
             <div class="legend-line" style="background:#ffee00;height:3px;box-shadow:0 0 4px #ffee00;"></div>
             <span>Rute ISL Aktif (Dynamic)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line" style="background:#44ddff;height:3px;box-shadow:0 0 4px #44ddff;"></div>
+            <span>Rute ISL UT2 (Dynamic)</span>
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:rgba(68,170,255,0.55);height:2px;"></div>
@@ -601,9 +630,12 @@
     // ── Ground Positions ─────────────────────────────────────────
     const userLat    = -5.233164,  userLon    = 119.502933;
     const gatewayLat = -5.172707,  gatewayLon = 119.433159;
+    // UT2 Pare-Pare (~130km utara Makassar)
+    const user2Lat   = -4.013778,  user2Lon   = 119.622667;
 
     const userPos    = Cesium.Cartesian3.fromDegrees(userLon,    userLat,    0);
     const gatewayPos = Cesium.Cartesian3.fromDegrees(gatewayLon, gatewayLat, 0);
+    const user2Pos   = Cesium.Cartesian3.fromDegrees(user2Lon,   user2Lat,   0);
 
     // ── Camera ───────────────────────────────────────────────────
     const SULAWESI_CENTER = Cesium.Cartesian3.fromDegrees(119.46, -5.20, 0);
@@ -633,6 +665,12 @@
         position: gatewayPos,
         point: { pixelSize: 10, color: Cesium.Color.ORANGE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 }
     });
+
+    viewer.entities.add({
+        id: 'user_terminal_2',
+        position: user2Pos,
+        point: { pixelSize: 10, color: Cesium.Color.fromCssColorString('#44ddff'),outlineColor: Cesium.Color.BLACK, outlineWidth: 2 }
+    });
     // ── State ────────────────────────────────────────────────────
     let satelliteEntities = [];
     let signalEntities    = [];
@@ -647,6 +685,9 @@
     let ctrlOnline   = false;
     let routingMode  = 'multi-hop';
     let activeIslEdges = [];
+    let ingressUt2Id   = null;
+    let activeRouteUt2 = [];
+    let egressUt2Id    = null;
 
     function updateHtmlLabels(sats) {
         const overlay = document.getElementById('label-overlay');
@@ -654,10 +695,10 @@
 
         // Update ground labels (User & Gateway)
         const groundEntries = [
-            { id: 'user_terminal', text: 'User Terminal', cls: 'user',    pos: userPos,    offsetY: 16 },
-            { id: 'gateway',       text: 'Gateway',       cls: 'gateway', pos: gatewayPos, offsetY: 16 }
+            { id: 'user_terminal',   text: 'UT1 · Makassar',  cls: 'user',    pos: userPos,    offsetY: 16 },
+            { id: 'gateway',         text: 'Gateway',         cls: 'gateway', pos: gatewayPos, offsetY: 16 },
+            { id: 'user_terminal_2', text: 'UT2 · Pare-Pare', cls: 'user2',   pos: user2Pos,   offsetY: 16 }
         ];
-
         for (const g of groundEntries) {
             const screenPos = Cesium.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, g.pos);
             if (!screenPos) continue;
@@ -682,15 +723,19 @@
             const screenPos = Cesium.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, satPos);
             if (!screenPos) continue;
 
-            const isIngress = ctrlOnline && s_id === ingressId;
-            const isEgress  = ctrlOnline && s_id === egressId;
-            const isRelay   = ctrlOnline && activeRoute.includes(s_id) && !isIngress && !isEgress;
+            const isIngress    = ctrlOnline && s_id === ingressId;
+            const isEgress     = ctrlOnline && s_id === egressId;
+            const isIngressUt2 = ctrlOnline && s_id === ingressUt2Id && !isIngress && !isEgress;
+            const isRelay      = ctrlOnline &&
+                (activeRoute.includes(s_id) || activeRouteUt2.includes(s_id)) &&
+                !isIngress && !isEgress && !isIngressUt2;
 
             let cls = 'sat-label';
             let role = '';
-            if (isIngress)     { cls += ' ingress'; role = 'INGRESS'; }
-            else if (isEgress) { cls += ' egress';  role = 'EGRESS';  }
-            else if (isRelay)  { cls += ' relay';   role = 'RELAY';   }
+            if (isIngress)         { cls += ' ingress';     role = 'IN·UT1'; }
+            else if (isEgress)     { cls += ' egress';      role = 'EGRESS'; }
+            else if (isIngressUt2) { cls += ' ingress-ut2'; role = 'IN·UT2'; }
+            else if (isRelay)      { cls += ' relay';       role = 'RELAY';  }
 
             const elId = 'html-label-' + s_id;
             let el = document.getElementById(elId);
@@ -741,6 +786,7 @@
     const COL_ISL_IDLE   = Cesium.Color.fromCssColorString('#44aaff').withAlpha(0.55);
     const COL_ISL_ACTIVE = Cesium.Color.fromCssColorString('#ffee00').withAlpha(0.95);
     const COL_ISL_DEAD   = Cesium.Color.fromCssColorString('#ff0000').withAlpha(0.85);
+    const COL_SIG_UT2    = Cesium.Color.fromCssColorString('#44ddff').withAlpha(0.9);
 
     // ── QH3 FIX: ISL threshold disesuaikan dengan controller ─────
     // MASALAH LAMA: HTML pakai 2000km, controller pakai 2500km.
@@ -800,6 +846,45 @@
                     glowPower: 0.55,
                     taperPower: 1.0,
                     color: COL_ISL_ACTIVE
+                }),
+                clampToGround: false,
+                arcType: Cesium.ArcType.NONE
+            }
+        });
+    }
+
+    // ── ISL aktif UT2 (rute Dynamic Routing UT2→GW) ──────────────
+    function makeActiveIslLineUT2(posA, posB) {
+        return viewer.entities.add({
+            polyline: {
+                positions: [posA, posB],
+                width: 5.0,
+                material: new Cesium.PolylineGlowMaterialProperty({
+                    glowPower: 0.45,
+                    taperPower: 1.0,
+                    color: Cesium.Color.fromCssColorString('#44ddff').withAlpha(0.90)
+                }),
+                clampToGround: false,
+                arcType: Cesium.ArcType.NONE
+            }
+        });
+    }
+
+    // ── Garis downlink egress → Gateway (lengkapi rantai rute) ────
+    // Menghubungkan satelit egress ke Gateway di tanah, melengkapi
+    // visualisasi rute: UT → ingress → [ISL] → egress → GW.
+    // width & glow disamakan dengan rute agar terbaca satu kesatuan.
+    function makeEgressDownlink(satPos, color, width) {
+        const mid = Cesium.Cartesian3.lerp(satPos, gatewayPos, 0.5, new Cesium.Cartesian3());
+        const midGeo = Cesium.Cartographic.fromCartesian(mid);
+        midGeo.height += 20000;
+        const midLifted = Cesium.Cartographic.toCartesian(midGeo);
+        return viewer.entities.add({
+            polyline: {
+                positions: [satPos, midLifted, gatewayPos],
+                width,
+                material: new Cesium.PolylineGlowMaterialProperty({
+                    glowPower: 0.4, taperPower: 1.0, color
                 }),
                 clampToGround: false,
                 arcType: Cesium.ArcType.NONE
@@ -921,9 +1006,13 @@
                 deadLinks   = [];
                 deadPorts   = [];
                 routingMode = 'multi-hop';
+                ingressUt2Id   = null;
+                egressUt2Id    = null;
+                activeRouteUt2 = [];
                 updateControllerOfflineUI();
                 document.getElementById('stat-ingress').textContent    = '—';
                 document.getElementById('stat-egress').textContent     = '—';
+                document.getElementById('stat-ingress-ut2').textContent = '—';
                 document.getElementById('stat-dead-links').textContent = '—';
                 document.getElementById('hw-ingress').textContent      = '—';
                 document.getElementById('hw-egress').textContent       = '—';
@@ -939,6 +1028,9 @@
                 deadPorts   = stateData.dead_ports    || [];
                 routingMode    = stateData.routing_mode     || 'multi-hop';
                 activeIslEdges = stateData.active_isl_edges || [];
+                ingressUt2Id   = stateData.ingress_ut2      || null;
+                egressUt2Id    = stateData.egress_ut2       || null;
+                activeRouteUt2 = stateData.active_route_ut2 || [];
 
                 if (stateData.state_stale) {
                     console.warn('[STALE] Controller state lebih lama dari ephemeris — skip routing data');
@@ -956,6 +1048,11 @@
                     egressId = null;
                 }
                 activeRoute = activeRoute.filter(id => sats[id]);
+                if (ingressUt2Id && !sats[ingressUt2Id]) {
+                    console.warn(`[STALE] Ingress UT2 ${ingressUt2Id} tidak ada — skip render`);
+                    ingressUt2Id = null;
+                }
+                activeRouteUt2 = activeRouteUt2.filter(id => sats[id]);
 
                 updateControllerOnlineUI(routingMode);
 
@@ -972,6 +1069,11 @@
                     egressId && sats[egressId]
                         ? `${egressId} (${sats[egressId].name})`
                         : (egressId || '—');
+                
+                document.getElementById('stat-ingress-ut2').textContent =
+                    ingressUt2Id && sats[ingressUt2Id]
+                        ? `${ingressUt2Id} (${sats[ingressUt2Id].name})`
+                        : (ingressUt2Id || '—');
 
                 document.getElementById('stat-dead-links').textContent =
                     deadLinks.length > 0
@@ -1046,9 +1148,16 @@
 
             // ── Buat set relay ────────────────────────────────────
             const relaySet = new Set();
-            if (ctrlOnline && activeRoute.length > 2) {
-                for (let i = 1; i < activeRoute.length - 1; i++) {
-                    relaySet.add(activeRoute[i]);
+            if (ctrlOnline) {
+                if (activeRoute.length > 2) {
+                    for (let i = 1; i < activeRoute.length - 1; i++) {
+                        relaySet.add(activeRoute[i]);
+                    }
+                }
+                if (activeRouteUt2.length > 2) {
+                    for (let i = 1; i < activeRouteUt2.length - 1; i++) {
+                        relaySet.add(activeRouteUt2[i]);
+                    }
                 }
             }
 
@@ -1065,15 +1174,19 @@
                 const satPos = Cesium.Cartesian3.fromDegrees(lon, lat, alt_meters);
                 posMap[s_id] = satPos;
 
-                const isIngress = ctrlOnline && s_id === ingressId;
-                const isEgress  = ctrlOnline && s_id === egressId;
-                const isRelay   = ctrlOnline && relaySet.has(s_id);
+                const isIngress    = ctrlOnline && s_id === ingressId;
+                const isEgress     = ctrlOnline && s_id === egressId;
+                const isIngressUt2 = ctrlOnline && s_id === ingressUt2Id && !isIngress && !isEgress;
+                const isEgressUt2  = ctrlOnline && s_id === egressUt2Id && !isIngress && !isEgress && !isIngressUt2;
+                const isRelay      = ctrlOnline && relaySet.has(s_id) && !isIngressUt2 && !isEgressUt2;
 
                 let dotColor, dotSize;
-                if (isIngress)     { dotColor = COL_INGRESS; dotSize = 13; }
-                else if (isEgress) { dotColor = COL_EGRESS;  dotSize = 12; }
-                else if (isRelay)  { dotColor = COL_RELAY;   dotSize = 11; }
-                else               { dotColor = COL_IDLE;    dotSize = 7;  }
+                if (isIngress)         { dotColor = COL_INGRESS;  dotSize = 13; }
+                else if (isEgress)     { dotColor = COL_EGRESS;   dotSize = 12; }
+                else if (isIngressUt2) { dotColor = COL_SIG_UT2;  dotSize = 12; }
+                else if (isEgressUt2)  { dotColor = COL_SIG_UT2;  dotSize = 12; }
+                else if (isRelay)      { dotColor = COL_RELAY;    dotSize = 11; }
+                else                   { dotColor = COL_IDLE;     dotSize = 7;  }
 
                 let labelText, labelColor, labelBg;
 
@@ -1116,6 +1229,10 @@
                 if (egressId && posMap[egressId]) {
                     signalEntities.push(makeSignalLine(gatewayPos, posMap[egressId], COL_SIG_GW, 5.0));
                 }
+                // Sinyal UT2 (Pare-Pare) — biru cyan
+                if (ingressUt2Id && posMap[ingressUt2Id]) {
+                    signalEntities.push(makeSignalLine(user2Pos, posMap[ingressUt2Id], COL_SIG_UT2, 5.0));
+                }
             }
 
             // ── ISL aktif dari controller (max 3 per satelit) ─────
@@ -1144,6 +1261,29 @@
                         signalEntities.push(makeActiveIslLine(posMap[a], posMap[b]));
                     }
                 }
+            }
+
+            // ── Rute ISL aktif UT2 (Pare-Pare → GW) — CYAN ────────
+            if (ctrlOnline && activeRouteUt2.length >= 2) {
+                for (let i = 0; i < activeRouteUt2.length - 1; i++) {
+                    const a = activeRouteUt2[i], b = activeRouteUt2[i + 1];
+                    if (posMap[a] && posMap[b]) {
+                        signalEntities.push(makeActiveIslLineUT2(posMap[a], posMap[b]));
+                    }
+                }
+            }
+
+            // ── Downlink egress → Gateway (lengkapi rantai rute) ──
+            // UT1: egress satellite → Gateway (kuning, samakan rute UT1)
+            if (ctrlOnline && egressId && posMap[egressId]) {
+                signalEntities.push(makeEgressDownlink(
+                    posMap[egressId], COL_ISL_ACTIVE.withAlpha(0.9), 6.0));
+            }
+            // UT2: egress satellite → Gateway (cyan, samakan rute UT2)
+            if (ctrlOnline && egressUt2Id && posMap[egressUt2Id]) {
+                signalEntities.push(makeEgressDownlink(
+                    posMap[egressUt2Id],
+                    Cesium.Color.fromCssColorString('#44ddff').withAlpha(0.9), 5.0));
             }
 
             // ── Dead links (sudah deduplikasi di atas) ────────────
