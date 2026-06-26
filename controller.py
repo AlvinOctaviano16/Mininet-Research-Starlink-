@@ -357,8 +357,9 @@ class StarlinkController(app_manager.RyuApp):
             # ─────────────────────────────────────────────────────────────
             self.update_network_graph()
 
-            (ingress_sat, ingress_name, egress_sat, egress_name,
-             ingress_ut2, ingress_ut2_name, egress_ut2, egress_ut2_name,
+            (ingress_sat, ingress_name,
+             ingress_ut2, ingress_ut2_name,
+             egress_sat, egress_name,
              sat_path_ut1, sat_path_ut2) = self.calculate_handover_points()
 
             all_sat_names = {
@@ -367,7 +368,7 @@ class StarlinkController(app_manager.RyuApp):
             }
 
             for attr in ('active_ingress_name', 'active_egress_name',
-                         'active_ingress_ut2_name', 'active_egress_ut2_name'):
+                         'active_ingress_ut2_name'):
                 val = getattr(self, attr)
                 if val and val not in all_sat_names:
                     self.logger.warning(f"⚠ [STALE] {attr}={val} hilang dari ephemeris — paksa handover")
@@ -413,7 +414,6 @@ class StarlinkController(app_manager.RyuApp):
                 ingress_name      != self.active_ingress_name      or
                 egress_name       != self.active_egress_name       or
                 ingress_ut2_name  != self.active_ingress_ut2_name  or
-                egress_ut2_name   != self.active_egress_ut2_name    or
                 self.force_handover
             )
             self.force_handover = False
@@ -434,8 +434,9 @@ class StarlinkController(app_manager.RyuApp):
 
                 self.logger.info(
                     f"🔀 [HANDOVER/{hw_event_type}] "
-                    f"UT1: {self.active_ingress_name}→{ingress_name}/{self.active_egress_name}→{egress_name} | "
-                    f"UT2: {self.active_ingress_ut2_name}→{ingress_ut2_name}/{self.active_egress_ut2_name}→{egress_ut2_name}"
+                    f"UT1: {self.active_ingress_name}→{ingress_name} | "
+                    f"UT2: {self.active_ingress_ut2_name}→{ingress_ut2_name} | "
+                    f"EGRESS(shared): {self.active_egress_name}→{egress_name}"
                 )
 
                 self.handover_transient_until = time.time() + self.TRANSIENT_DURATION
@@ -453,8 +454,11 @@ class StarlinkController(app_manager.RyuApp):
                         sat_path_ut2, access_port=3,
                         up_dsts=('10.0.0.254', '10.0.0.1'), down_dst='10.0.0.2')
 
+                # Egress SHARED: kedua UT pakai egress yang sama.
+                # egp1==egp2 di _install_antenna_flows_v2 → hairpin
+                # otomatis pakai OFPP_IN_PORT (same-port reflect).
                 self._install_antenna_flows_v2(
-                    ingress_sat, egress_sat, ingress_ut2, egress_ut2)
+                    ingress_sat, egress_sat, ingress_ut2, egress_sat)
 
                 hub.sleep(0.1)
 
@@ -475,8 +479,8 @@ class StarlinkController(app_manager.RyuApp):
                 self.active_path             = sat_path_ut1 or []
                 self.active_ingress_ut2      = ingress_ut2
                 self.active_ingress_ut2_name = ingress_ut2_name
-                self.active_egress_ut2       = egress_ut2
-                self.active_egress_ut2_name  = egress_ut2_name
+                self.active_egress_ut2       = egress_sat        # SHARED
+                self.active_egress_ut2_name  = egress_name       # SHARED
                 self.active_path_ut2         = sat_path_ut2 or []
                 self.active_routing_mode     = routing_mode
 
@@ -827,19 +831,6 @@ class StarlinkController(app_manager.RyuApp):
         for i in range(1, 10):
             self.G.add_node(f"s{i}")
 
-        # ── OPSI B: Node abstrak untuk Dijkstra end-to-end ──────────
-        # GW, UT1, UT2 dimasukkan sebagai NODE graph agar Dijkstra
-        # menghitung rute lengkap UT→ingress→ISL→egress→GW sekaligus.
-        # Egress optimal = hasil optimasi total cost, BUKAN dipilih
-        # terpisah. Ini memungkinkan egress UT1 ≠ egress UT2.
-        #
-        # PENTING: node ini HANYA untuk path-finding. Flow tetap
-        # diinstall di switch fisik s1-s9 + antena s10/s11/s12.
-        self.G.add_node("GW")
-        self.G.add_node("UT1")
-        self.G.add_node("UT2")
-        # ────────────────────────────────────────────────────────────
-
         tc_commands = []
 
         now = time.time()
@@ -921,23 +912,6 @@ class StarlinkController(app_manager.RyuApp):
                 iface_sat_ut2, delay_ut2_ms, bw_mbps=150, loss_pct=loss_ut2_down))
             # ────────────────────────────────────────────────────────────
 
-            # ── OPSI B: Edge ke node abstrak GW/UT1/UT2 ─────────────────
-            # Edge GW: satelit ini bisa jadi egress jika port 2 hidup.
-            #   weight = downlink delay satelit→gateway (ms)
-            if (sat_num, 2) not in self.dead_ports:
-                self.G.add_edge(s_id, "GW", weight=delay_gw_ms)
-
-            # Edge UT1: satelit ini bisa jadi ingress UT1 jika elevasi ≥25°
-            #   dan port 1 hidup. weight = uplink delay UT1→satelit (ms)
-            if (sat_num, 1) not in self.dead_ports and elevation >= self.min_elevation_deg:
-                self.G.add_edge(s_id, "UT1", weight=delay_user_ms)
-
-            # Edge UT2: satelit ini bisa jadi ingress UT2 jika elevasi_ut2 ≥25°
-            #   dan port 3 hidup. weight = uplink delay UT2→satelit (ms)
-            if (sat_num, 3) not in self.dead_ports and elevation_ut2 >= self.min_elevation_deg:
-                self.G.add_edge(s_id, "UT2", weight=delay_ut2_ms)
-            # ────────────────────────────────────────────────────────────
-
             isl_distances    = trajectory['isl_distance_km']
             valid_neighbours = {}
             for target_id, distance_km in isl_distances.items():
@@ -949,19 +923,13 @@ class StarlinkController(app_manager.RyuApp):
             closest_neighbours = sorted(valid_neighbours.items(), key=lambda item: item[1])[:3]
 
             for target_id, distance_km in closest_neighbours:
-                # ── FIX ISL 3-LASER CONSTRAINT (Opsi B-aware) ────────
-                # Setiap satelit Starlink punya TEPAT 3 laser ISL.
-                # PENTING: degree constraint HANYA menghitung edge ISL
-                # (antar-satelit), BUKAN edge ke node abstrak GW/UT1/UT2.
-                # Tanpa pembedaan ini, satelit dengan edge ke GW+UT1+UT2
-                # sudah degree=3 → ISL ditolak → graph satelit terputus.
-                def _isl_degree(node):
-                    return sum(1 for nb in self.G.neighbors(node)
-                               if nb not in ("GW", "UT1", "UT2"))
-
-                if _isl_degree(s_id) >= 3:
+                # ── FIX ISL 3-LASER CONSTRAINT ───────────────────────
+                # Setiap satelit punya TEPAT 3 laser ISL. Graph kini
+                # HANYA berisi satelit, jadi degree biasa sudah tepat
+                # menghitung jumlah laser ISL yang terpakai.
+                if self.G.degree(s_id) >= 3:
                     break
-                if _isl_degree(target_id) >= 3:
+                if self.G.degree(target_id) >= 3:
                     continue
                 # ─────────────────────────────────────────────────────
 
@@ -989,118 +957,121 @@ class StarlinkController(app_manager.RyuApp):
 
     def calculate_handover_points(self):
         """
-        OPSI B — Egress terpisah via Dijkstra end-to-end.
+        v2 — Ingress per-UT (elevasi) + Egress SHARED (jarak GW) + path Dijkstra.
 
-        Menghitung path lengkap UT→GW menggunakan Dijkstra pada graph
-        yang sudah memuat node UT1, UT2, GW. Egress (satelit ke gateway)
-        adalah HASIL optimasi total cost, bukan dipilih terpisah.
-        Egress UT1 dan UT2 BISA BERBEDA.
+        Berbasis bukti ilmiah arsitektur Starlink:
+        - Ingress: tiap UT (phased array) pilih satelit ELEVASI tertinggi
+          ≥25°, independen, 1 satelit per waktu.
+        - Egress: SHARED untuk UT region sama (home gateway per region),
+          dipilih JARAK GW MINIMUM + hysteresis (nearest→nearest-available).
+        - Path: Dijkstra MENGHUBUNGKAN ingress→egress di graph satelit.
+          Karena ingress (elevasi) ≠ egress (jarak GW), ISL terpakai →
+          MULTI-HOP (egress independen WAJIB; egress hasil Dijkstra ke GW
+          akan selalu bent-pipe karena triangle inequality).
 
-        Return:
-          (ingress_ut1, ingress_ut1_name, egress_ut1, egress_ut1_name,
-           ingress_ut2, ingress_ut2_name, egress_ut2, egress_ut2_name,
-           sat_path_ut1, sat_path_ut2)
-
-        sat_path = path satelit saja (tanpa node UT/GW), siap untuk
-                   install flow. Contoh: ['s5','s1','s9'].
+        Return (8-tuple):
+          (ingress_ut1, ingress_ut1_name, ingress_ut2, ingress_ut2_name,
+           egress, egress_name, sat_path_ut1, sat_path_ut2)
         """
-        def _solve(ut_node):
-            """Dijkstra UT→GW, kembalikan (ingress, egress, sat_path) atau (None,None,None)."""
-            if not self.G.has_node(ut_node) or not self.G.has_node("GW"):
-                return None, None, None
-            # UT node tidak punya edge (tidak ada satelit elevasi ≥25°)
-            if self.G.degree(ut_node) == 0:
-                return None, None, None
-            try:
-                full = nx.shortest_path(self.G, source=ut_node, target="GW", weight='weight')
-            except (nx.NetworkXNoPath, nx.NodeNotFound):
-                return None, None, None
-            # full = [UT, s_ingress, ..., s_egress, GW]
-            sat_path = [n for n in full if n not in ("UT1", "UT2", "GW")]
-            if not sat_path:
-                return None, None, None
-            ingress = sat_path[0]
-            egress  = sat_path[-1]
-            return ingress, egress, sat_path
+        # ── LANGKAH 1: Ingress per-UT (elevasi) + egress shared (jarak GW)
+        best_ingress_ut1 = best_ingress_ut1_name = None
+        best_ingress_ut2 = best_ingress_ut2_name = None
+        best_egress      = best_egress_name      = None
+        highest_elev_ut1 = -1.0
+        highest_elev_ut2 = -1.0
+        shortest_gw_dist = float('inf')
 
-        # ── Solve UT1 dan UT2 secara independen ──────────────────────
-        ingress_ut1, egress_ut1, sat_path_ut1 = _solve("UT1")
-        ingress_ut2, egress_ut2, sat_path_ut2 = _solve("UT2")
+        for s_id, data in self.ephemeris_data['satellites'].items():
+            trajectory = data['trajectory'][self.current_step_index]
+            sat_num    = int(s_id[1:])
+            sat_name   = data['name']
 
-        def _name(s_id):
-            if s_id and s_id in self.ephemeris_data['satellites']:
-                return self.ephemeris_data['satellites'][s_id]['name']
-            return None
+            # Ingress UT1: elevasi tertinggi dari Makassar (port 1 hidup)
+            if (sat_num, 1) not in self.dead_ports:
+                elev = trajectory['elevation_deg']
+                if elev > highest_elev_ut1 and elev >= self.min_elevation_deg:
+                    highest_elev_ut1      = elev
+                    best_ingress_ut1      = s_id
+                    best_ingress_ut1_name = sat_name
 
-        ingress_ut1_name = _name(ingress_ut1)
-        egress_ut1_name  = _name(egress_ut1)
-        ingress_ut2_name = _name(ingress_ut2)
-        egress_ut2_name  = _name(egress_ut2)
+            # Ingress UT2: elevasi tertinggi dari Pare-Pare (port 3 hidup)
+            if (sat_num, 3) not in self.dead_ports:
+                elev_ut2 = trajectory.get('elevation_ut2_deg', 0)
+                if elev_ut2 > highest_elev_ut2 and elev_ut2 >= self.min_elevation_deg:
+                    highest_elev_ut2      = elev_ut2
+                    best_ingress_ut2      = s_id
+                    best_ingress_ut2_name = sat_name
 
-        # ── Egress hysteresis per-UT (anti ping-pong) ────────────────
-        # Diterapkan terpisah untuk egress UT1 dan egress UT2.
-        def _apply_egress_hysteresis(new_egress, new_egress_name,
-                                     active_egress_name, sat_path):
-            """Jika egress baru hanya sedikit lebih baik, pertahankan yang lama."""
-            if not active_egress_name or new_egress_name == active_egress_name:
-                return new_egress, new_egress_name, sat_path
-            # Cari slot egress aktif saat ini
+            # Egress SHARED: jarak GW minimum (port 2 hidup)
+            if (sat_num, 2) not in self.dead_ports:
+                dist_gw = trajectory['distance_gw_km']
+                if dist_gw < shortest_gw_dist:
+                    shortest_gw_dist = dist_gw
+                    best_egress      = s_id
+                    best_egress_name = sat_name
+
+        # ── LANGKAH 2: Egress hysteresis (anti ping-pong) ────────────
+        # Pertahankan egress lama jika kandidat baru tidak cukup lebih
+        # dekat (< EGRESS_HYSTERESIS_KM). Mencerminkan transisi
+        # nearest → nearest-available pada Starlink nyata.
+        if (self.active_egress_name and
+                best_egress_name != self.active_egress_name):
             active_slot = None
             for s_id, data in self.ephemeris_data['satellites'].items():
-                if data['name'] == active_egress_name:
+                if data['name'] == self.active_egress_name:
                     active_slot = s_id
                     break
-            if active_slot is None:
-                return new_egress, new_egress_name, sat_path
-            sat_num = int(active_slot[1:])
-            if (sat_num, 2) in self.dead_ports:
-                return new_egress, new_egress_name, sat_path
-            # Bandingkan jarak gateway
-            try:
-                new_dist = self.ephemeris_data['satellites'][new_egress][
-                    'trajectory'][self.current_step_index]['distance_gw_km']
-                old_dist = self.ephemeris_data['satellites'][active_slot][
-                    'trajectory'][self.current_step_index]['distance_gw_km']
-            except (KeyError, IndexError):
-                return new_egress, new_egress_name, sat_path
-            if old_dist - new_dist < self.EGRESS_HYSTERESIS_KM:
-                # Pertahankan egress lama — hitung ulang path ke egress lama
-                ut_node = "UT1" if sat_path is sat_path_ut1 else "UT2"
-                try:
-                    if self.G.has_node(active_slot):
-                        full = nx.shortest_path(self.G, source=ut_node,
-                                                target=active_slot, weight='weight')
-                        new_sat_path = [n for n in full if n not in ("UT1","UT2","GW")]
-                        if new_sat_path:
-                            return active_slot, active_egress_name, new_sat_path
-                except (nx.NetworkXNoPath, nx.NodeNotFound):
-                    pass
-            return new_egress, new_egress_name, sat_path
+            if active_slot is not None:
+                sat_num = int(active_slot[1:])
+                if (sat_num, 2) not in self.dead_ports:
+                    old_dist = self.ephemeris_data['satellites'][active_slot][
+                        'trajectory'][self.current_step_index]['distance_gw_km']
+                    if old_dist - shortest_gw_dist < self.EGRESS_HYSTERESIS_KM:
+                        best_egress      = active_slot
+                        best_egress_name = self.active_egress_name
+                        shortest_gw_dist = old_dist
 
-        if egress_ut1:
-            egress_ut1, egress_ut1_name, sat_path_ut1 = _apply_egress_hysteresis(
-                egress_ut1, egress_ut1_name, self.active_egress_name, sat_path_ut1)
-        if egress_ut2:
-            egress_ut2, egress_ut2_name, sat_path_ut2 = _apply_egress_hysteresis(
-                egress_ut2, egress_ut2_name, self.active_egress_ut2_name, sat_path_ut2)
+        # ── LANGKAH 3: Path Dijkstra ingress→egress (graph satelit) ──
+        def _path(ingress, egress):
+            """Shortest path ingress→egress. [S] jika sama (bent-pipe)."""
+            if not ingress or not egress:
+                return None
+            if ingress == egress:
+                return [ingress]
+            if not self.G.has_node(ingress) or not self.G.has_node(egress):
+                return None
+            try:
+                return nx.shortest_path(self.G, source=ingress,
+                                        target=egress, weight='weight')
+            except (nx.NetworkXNoPath, nx.NodeNotFound):
+                return None
+
+        sat_path_ut1 = _path(best_ingress_ut1, best_egress)
+        sat_path_ut2 = _path(best_ingress_ut2, best_egress)
 
         # ── Logging ──────────────────────────────────────────────────
+        if best_ingress_ut1:
+            self.logger.info(f"[UT1] ingress {best_ingress_ut1} (elev {highest_elev_ut1:.1f}°)")
+        if best_ingress_ut2:
+            self.logger.info(f"[UT2] ingress {best_ingress_ut2} (elev {highest_elev_ut2:.1f}°)")
+        if best_egress:
+            self.logger.info(f"[EGRESS shared] {best_egress} (jarak GW {shortest_gw_dist:.1f} km)")
         if sat_path_ut1:
             names1 = [self.ephemeris_data['satellites'][n]['name'] for n in sat_path_ut1]
-            self.logger.info(
-                f"[UT1] {ingress_ut1}→{egress_ut1} via {' -> '.join(names1)}")
+            mode1 = "BENT-PIPE" if len(sat_path_ut1) == 1 else "MULTI-HOP"
+            self.logger.info(f"[UT1] {mode1}: {' -> '.join(names1)}")
         else:
-            self.logger.warning("[UT1] Tidak ada rute ke gateway (no satellite ≥25°)")
-
+            self.logger.warning("[UT1] Tidak ada rute (no satellite / terputus)")
         if sat_path_ut2:
             names2 = [self.ephemeris_data['satellites'][n]['name'] for n in sat_path_ut2]
-            self.logger.info(
-                f"[UT2] {ingress_ut2}→{egress_ut2} via {' -> '.join(names2)}")
+            mode2 = "BENT-PIPE" if len(sat_path_ut2) == 1 else "MULTI-HOP"
+            self.logger.info(f"[UT2] {mode2}: {' -> '.join(names2)}")
         else:
-            self.logger.warning("[UT2] Tidak ada rute ke gateway (no satellite ≥25°)")
+            self.logger.warning("[UT2] Tidak ada rute (no satellite / terputus)")
 
-        return (ingress_ut1, ingress_ut1_name, egress_ut1, egress_ut1_name,
-                ingress_ut2, ingress_ut2_name, egress_ut2, egress_ut2_name,
+        return (best_ingress_ut1, best_ingress_ut1_name,
+                best_ingress_ut2, best_ingress_ut2_name,
+                best_egress, best_egress_name,
                 sat_path_ut1, sat_path_ut2)
 
     def add_flow(self, datapath, priority, match, action, buffer_id=None,
