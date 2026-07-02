@@ -13,12 +13,29 @@ def run_live_tracker():
     ts = load.timescale()
     url = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle'
 
-    try:
-        satellites = load.tle_file(url)
-        print(f"Berhasil mengunduh {len(satellites)} satelit Starlink.\n")
-    except Exception as e:
-        print(f"Gagal mengunduh data TLE: {e}")
+    # ── Masalah 3 FIX: Re-download TLE tiap 2 jam ────────────────
+    # TLE menjadi basi seiring waktu (posisi melenceng dari realita).
+    # Kita simpan waktu unduh terakhir dan muat ulang tiap TLE_REFRESH_SEC.
+    TLE_REFRESH_SEC = 2 * 3600   # 2 jam
+
+    def _download_tle(force=False):
+        # force=False → pakai cache lokal jika ada (hindari rate-limit 403).
+        # force=True  → paksa download baru (dipakai saat refresh 2 jam).
+        try:
+            sats = load.tle_file(url, reload=force)
+            print(f"Berhasil memuat {len(sats)} satelit Starlink"
+                  f"{' (cache lokal)' if not force else ' (download baru)'}.\n")
+            return sats, time.time()
+        except Exception as e:
+            print(f"Gagal memuat data TLE: {e}")
+            return None, 0.0
+
+    # Startup: pakai cache dulu (force=False). Kalau belum ada cache,
+    # Skyfield otomatis download sekali.
+    satellites, last_tle_download = _download_tle(force=False)
+    if satellites is None:
         return
+    # ─────────────────────────────────────────────────────────────
 
     # Lokasi User Terminal & Gateway (Makassar)
     makassar    = wgs84.latlon(-5.233164,  119.502933)
@@ -53,6 +70,19 @@ def run_live_tracker():
 
     try:
         while True:
+            # ── Masalah 3: Re-download TLE jika sudah lewat 2 jam ────
+            if time.time() - last_tle_download > TLE_REFRESH_SEC:
+                print("\n[TLE] 2 jam berlalu — memuat ulang TLE terbaru...")
+                new_sats, new_time = _download_tle(force=True)
+                if new_sats is not None:
+                    satellites = new_sats
+                    last_tle_download = new_time
+                    print("[TLE] Refresh berhasil.\n")
+                else:
+                    print("[TLE] Refresh gagal — pakai TLE lama, coba lagi nanti.\n")
+                    last_tle_download = time.time()   # tunda percobaan berikutnya
+            # ─────────────────────────────────────────────────────────
+
             waktu_sekarang_utc = datetime.now(timezone.utc)
             skyfield_t         = ts.from_datetime(waktu_sekarang_utc)
 
@@ -64,6 +94,10 @@ def run_live_tracker():
             # ──────────────────────────────────────────────────────────────
 
             # 1. Pindai seluruh satelit dan hitung metrik (Elevasi & Jarak)
+            # ── Masalah 1 FIX: Filter OR (UT1 ATAU UT2) ──────────────────
+            # Satelit relevan jika terlihat ≥25° dari MINIMAL satu UT.
+            # Sebelumnya hanya cek UT1 (Makassar) → bias, satelit yang bagus
+            # untuk UT2 (Pare-Pare) tapi rendah dari UT1 terbuang.
             for sat in satellites:
                 if 'STARLINK' not in sat.name:
                     continue
@@ -71,16 +105,12 @@ def run_live_tracker():
                 diff_user = sat - makassar
                 alt_u, _, dist_user = diff_user.at(skyfield_t).altaz()
 
-                if alt_u.degrees >= 25.0:
-                    # ── FIX: Validasi altitude orbital ───────────────────
-                    # MASALAH: Beberapa "STARLINK-*" di TLE Celestrak adalah
-                    # satelit DTC, eksperimen, atau yang sudah deorbit dengan
-                    # TLE basi. SGP4 menghasilkan altitude extreme (15000+ km)
-                    # yang membuat Cesium render marker di luar angkasa dan
-                    # garis ingress menunjuk ke "langit".
-                    #
-                    # SOLUSI: Cek altitude subpoint sebelum menerima satelit.
-                    # Skip jika di luar range LEO Starlink standar.
+                diff_ut2 = sat - parepare
+                alt_ut2_scan, _, dist_ut2_scan = diff_ut2.at(skyfield_t).altaz()
+
+                # Visible jika elevasi ≥25° dari UT1 ATAU UT2
+                if alt_u.degrees >= 25.0 or alt_ut2_scan.degrees >= 25.0:
+                    # ── Validasi altitude orbital (tolak DTC/deorbit/basi) ─
                     subpoint = sat.at(skyfield_t).subpoint()
                     alt_km   = subpoint.elevation.km
 
@@ -89,17 +119,23 @@ def run_live_tracker():
                             f"altitude {alt_km:.0f} km di luar range "
                             f"{MIN_ALTITUDE_KM}-{MAX_ALTITUDE_KM} km")
                         continue
-                    # ────────────────────────────────────────────────────
+
+                    # Skor untuk pengurutan slot = elevasi UT terbaik
+                    # (Masalah 2: preemption tidak lagi bias UT1)
+                    elev_best = max(alt_u.degrees, alt_ut2_scan.degrees)
 
                     visible_sats.append({
-                        'sat':       sat,
-                        'name':      sat.name,
-                        'elevation': alt_u.degrees,
-                        'dist_user': dist_user.km
+                        'sat':          sat,
+                        'name':         sat.name,
+                        'elevation':    alt_u.degrees,          # elevasi UT1 (untuk JSON)
+                        'elevation_ut2': alt_ut2_scan.degrees,  # elevasi UT2 (untuk JSON)
+                        'elev_best':    elev_best,              # skor slot (max UT1,UT2)
+                        'dist_user':    dist_user.km
                     })
 
-            # 2. Urutkan berdasarkan elevasi tertinggi (atau jarak terdekat)
-            visible_sats.sort(key=lambda x: x['elevation'], reverse=True)
+            # 2. Urutkan berdasarkan skor terbaik (max elevasi UT1/UT2)
+            # ── Masalah 2 FIX: pakai elev_best, bukan hanya elevasi UT1 ──
+            visible_sats.sort(key=lambda x: x['elev_best'], reverse=True)
             visible_by_name = {item['name']: item for item in visible_sats}
 
             # 3. STICKY SLOT LOGIC DENGAN PREEMPTION (PENGGUSURAN)
@@ -115,7 +151,7 @@ def run_live_tracker():
             unassigned = [item for item in visible_sats if item['name'] not in assigned_names]
 
             # Langkah B: Isi slot yang kosong secara natural terlebih dahulu
-            all_slots  = [f"s{i}" for i in range(1, 10)]
+            all_slots  = [f"s{i}" for i in range(1, 16)]   
             empty_slots = sorted(
                 [s for s in all_slots if s not in slot_assignment],
                 key=lambda x: int(x[1:])
@@ -126,7 +162,7 @@ def run_live_tracker():
                 best_new = unassigned.pop(0)
                 slot_assignment[s_id] = best_new['name']
                 assigned_names.add(best_new['name'])
-                print(f"   [SLOT] {s_id} ← {best_new['name']} (Masuk slot kosong, elev: {best_new['elevation']:.1f}°)")
+                print(f"   [SLOT] {s_id} ← {best_new['name']} (Masuk slot kosong, elev_best: {best_new['elev_best']:.1f}°)")
 
             # Langkah C: PREEMPTION LOGIC (Menggusur satelit yang mulai menjauh)
             # Selama masih ada kandidat satelit unassigned, kita cek apakah ada yang 
@@ -137,15 +173,16 @@ def run_live_tracker():
                 
                 # Cari satelit dengan performa paling buruk (elevasi terendah) di slot saat ini
                 assigned_items = [(s_id, visible_by_name[sat_name]) for s_id, sat_name in slot_assignment.items()]
-                assigned_items.sort(key=lambda x: x[1]['elevation'])
+                assigned_items.sort(key=lambda x: x[1]['elev_best'])
                 worst_s_id, worst_item = assigned_items[0]
                 
                 # Kandidat terbaik yang belum dapat slot
                 best_unassigned = unassigned[0] 
 
                 # Cek apakah kandidat baru mengalahkan satelit terburuk + margin hysteresis
-                if best_unassigned['elevation'] > (worst_item['elevation'] + PREEMPTION_MARGIN_DEG):
-                    print(f"   [HANDOVER] {worst_s_id}: {worst_item['name']} ({worst_item['elevation']:.1f}°) DIGUSUR oleh {best_unassigned['name']} ({best_unassigned['elevation']:.1f}°)")
+                # ── Masalah 2 FIX: bandingkan elev_best (adil UT1 & UT2) ──
+                if best_unassigned['elev_best'] > (worst_item['elev_best'] + PREEMPTION_MARGIN_DEG):
+                    print(f"   [HANDOVER] {worst_s_id}: {worst_item['name']} ({worst_item['elev_best']:.1f}°) DIGUSUR oleh {best_unassigned['name']} ({best_unassigned['elev_best']:.1f}°)")
                     
                     # Lakukan transisi
                     slot_assignment[worst_s_id] = best_unassigned['name']
@@ -178,16 +215,13 @@ def run_live_tracker():
                 diff_gw = sat - gateway_loc
                 _, _, dist_gw = diff_gw.at(skyfield_t).altaz()
 
-                # ── UT2 FIX: Hitung metrik dari Pare-Pare ────────────
-                # MASALAH: Sebelumnya hanya UT1 (Makassar) yang punya
-                # data elevation dan distance. UT2 di Pare-Pare butuh
-                # data sendiri untuk handover dan TC netem.
-                #
-                # SOLUSI: Hitung diff_ut2 untuk setiap satelit.
-                # Elevation dan distance UT2 ditulis ke JSON agar
-                # controller bisa pilih ingress berbeda per UT.
+                # ── UT2: Reuse elevasi dari scan (Langkah 1) ─────────
+                # Elevasi UT2 sudah dihitung saat filter OR. Kita ambil
+                # dari item agar tidak menghitung ulang. Jarak UT2 tetap
+                # dihitung di sini (tidak disimpan di scan).
                 diff_ut2 = sat - parepare
                 alt_ut2, _, dist_ut2 = diff_ut2.at(skyfield_t).altaz()
+                ut2_visible = bool(alt_ut2.degrees >= 25.0)   # bool() cegah numpy.bool_ non-serializable
                 # ─────────────────────────────────────────────────────
 
                 subpoint = sat.at(skyfield_t).subpoint()
@@ -210,9 +244,10 @@ def run_live_tracker():
                         "elevation_deg":     round(item['elevation'], 2),   # dari UT1 (Makassar)
                         "distance_user_km":  round(item['dist_user'], 2),   # dari UT1 (Makassar)
                         "distance_gw_km":    round(dist_gw.km, 2),
-                        # ── UT2 FIX: Field baru untuk UT2 (Pare-Pare) ────
+                        # ── UT2 FIX: Field untuk UT2 (Pare-Pare) ─────────
                         "elevation_ut2_deg":  round(alt_ut2.degrees, 2),
                         "distance_ut2_km":    round(dist_ut2.km, 2),
+                        "ut2_visible":        ut2_visible,   # Masalah 5
                         # ─────────────────────────────────────────────────
                         "latitude":          round(lat_deg, 4),
                         "longitude":         round(lon_deg, 4),
