@@ -31,7 +31,7 @@ from datetime import datetime
 
 # ══ Konfigurasi ═══════════════════════════════════════════════════════════════
 
-DURATION      = 30       # detik per arah per protokol
+DURATION      = 180      # detik per arah per protokol
 UDP_BITRATE_UP   = '15M'       # target bitrate UDP (simulasi HD video call)
 UDP_BITRATE_DOWN = '100M'  # 67% kapasitas downlink (150Mbps)
 PING_INTERVAL = '0.2'      # interval ping dalam detik (resolusi per 200ms)

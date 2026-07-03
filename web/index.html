@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Starlink SDN - Real-Time 3D Radar</title>
+    <script src="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Cesium.js"></script>
+    <link href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<body>
+
+<div id="cesiumContainer"></div>
+<div id="label-overlay"></div>
+<div id="hud">
+    <!-- Layers / Control Bar -->
+    <div id="layers-panel">
+        <span class="lp-title">LAYERS</span>
+        <label class="layer-toggle"><input type="checkbox" id="tg-routes" checked>Rute ISL</label>
+        <label class="layer-toggle"><input type="checkbox" id="tg-isl-idle" checked>ISL Idle</label>
+        <label class="layer-toggle"><input type="checkbox" id="tg-signals" checked>Sinyal</label>
+        <label class="layer-toggle"><input type="checkbox" id="tg-labels" checked>Label</label>
+        <label class="layer-toggle"><input type="checkbox" id="tg-idle-sats" checked>Satelit Idle</label>
+    </div>
+    <!-- Status Panel -->
+    <!-- Status Panel -->
+    <div id="status-panel" class="panel">
+        <h3 class="panel-header" onclick="togglePanel('status-panel')">
+            <span><span id="connection-dot"></span><span id="panel-title">Radar Aktif</span></span>
+            <span class="collapse-icon">▾</span>
+        </h3>
+        <div class="panel-body">
+            <div class="stat-row">
+                <span class="stat-label">Status</span>
+                <span class="stat-value green" id="stat-status">Menunggu data...</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Satelit Terlihat</span>
+                <span class="stat-value green" id="stat-count">—</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Timestamp</span>
+                <span class="stat-value" id="stat-time">—</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Routing Mode</span>
+                <span class="stat-value green" id="stat-routing-mode">—</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Dead Links</span>
+                <span class="stat-value yellow" id="stat-dead-links">—</span>
+            </div>
+
+            <!-- Konstelasi stats -->
+            <div style="margin-top:10px;border-top:1px solid rgba(0,255,204,0.15);padding-top:8px;">
+                <div style="font-size:9px;color:rgba(0,255,204,0.6);letter-spacing:1px;margin-bottom:6px;">AKTIVITAS KONSTELASI</div>
+                <div class="const-stats">
+                    <div class="const-stat"><span class="cs-label">Satelit Terlihat</span><span class="cs-value" id="cs-active">—</span></div>
+                    <div class="const-stat"><span class="cs-label">Relay Aktif</span><span class="cs-value yellow" id="cs-relay">—</span></div>
+                    <div class="const-stat"><span class="cs-label">ISL Link Aktif</span><span class="cs-value cyan" id="cs-isl">—</span></div>
+                    <div class="const-stat"><span class="cs-label">Hops UT1 / UT2</span><span class="cs-value" id="cs-hops">—</span></div>
+                </div>
+            </div>
+
+            <div id="ctrl-offline-banner">
+                ⚠ CONTROLLER OFFLINE<br>Data Mininet tidak tersedia
+            </div>
+            <div id="bent-pipe-banner">
+                ⚠ BENT-PIPE MODE AKTIF<br>Single satellite relay — no ISL
+            </div>
+        </div>
+    </div>
+
+   <!-- Routing Per-Terminal Panel -->
+    <div id="handover-panel" class="panel">
+        <h3 class="panel-header" onclick="togglePanel('handover-panel')">
+            <span>⇄ Routing Per-Terminal</span>
+            <span class="collapse-icon">▾</span>
+        </h3>
+        <div class="panel-body">
+            <div class="ut-block ut1">
+                <div class="ut-title">▸ UT1 · Makassar</div>
+                <div class="ut-row"><span class="ut-k">Ingress</span><span class="ut-v" id="ut1-ingress">—</span></div>
+                <div class="ut-row"><span class="ut-k">Mode</span><span class="ut-v" id="ut1-mode">—</span></div>
+                <div class="ut-row"><span class="ut-k">Path</span><span class="ut-v" id="ut1-path">—</span></div>
+                <div class="ut-row"><span class="ut-k">Delay ISL</span><span class="ut-v" id="ut1-delay">—</span></div>
+            </div>
+            <div class="ut-block ut2">
+                <div class="ut-title">▸ UT2 · Pare-Pare</div>
+                <div class="ut-row"><span class="ut-k">Ingress</span><span class="ut-v" id="ut2-ingress">—</span></div>
+                <div class="ut-row"><span class="ut-k">Mode</span><span class="ut-v" id="ut2-mode">—</span></div>
+                <div class="ut-row"><span class="ut-k">Path</span><span class="ut-v" id="ut2-path">—</span></div>
+                <div class="ut-row"><span class="ut-k">Delay ISL</span><span class="ut-v" id="ut2-delay">—</span></div>
+            </div>
+            <div class="egress-shared">
+                <span class="ut-k">Egress (shared)</span>
+                <span class="ut-v" id="hw-egress-shared">—</span>
+            </div>
+            <div class="handover-row" id="hw-dead-row" style="display:none;margin-top:8px;">
+                <span class="handover-badge badge-dead">DEAD</span>
+                <span class="handover-text" id="hw-dead">—</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Legend -->
+    <div id="legend">
+        <div class="legend-item">
+            <div class="legend-dot" style="background:#ff3333;box-shadow:0 0 6px #ff3333;"></div>
+            <span>Ingress Satelit (Aktif)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:#ff8800;box-shadow:0 0 6px #ff8800;"></div>
+            <span>Egress Satelit (Aktif)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:#ffee00;box-shadow:0 0 6px #ffee00;"></div>
+            <span>Relay Satelit (ISL Aktif)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background:#888888;"></div>
+            <span>Satelit Idle</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line" style="background:linear-gradient(to right,#00ff88,#ff2222);"></div>
+            <span>Sinyal User Terminal</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line" style="background:linear-gradient(to right,#ff8800,#ff2222);"></div>
+            <span>Sinyal Gateway</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line" style="background:linear-gradient(to right,#44ddff,#ff2222);"></div>
+            <span>Sinyal User Terminal 2 (Pare-Pare)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line" style="background:#ffee00;height:3px;box-shadow:0 0 4px #ffee00;"></div>
+            <span>Rute ISL Aktif (Dynamic)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line" style="background:#44ddff;height:3px;box-shadow:0 0 4px #44ddff;"></div>
+            <span>Rute ISL UT2 (Dynamic)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line" style="background:rgba(68,170,255,0.55);height:2px;"></div>
+            <span>ISL Aktif (3 Laser)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line" style="background:#ff0000;height:2px;border-top:2px dashed #ff0000;"></div>
+            <span>ISL Dead (Putus)</span>
+        </div>
+    </div>
+
+    <!-- Timeline Handover -->
+    <div id="timeline-panel" class="panel">
+        <h3 class="panel-header" onclick="togglePanel('timeline-panel')">
+            <span>⟳ Timeline Handover <span class="ho-stats-inline">· <span id="ho-count">0</span> events · <span id="ho-rate">0/min</span></span></span>
+            <span style="display:flex;gap:8px;align-items:center;">
+                <span class="ho-clear" onclick="event.stopPropagation();clearHandoverLog();">CLEAR</span>
+                <span class="collapse-icon">▾</span>
+            </span>
+        </h3>
+        <div class="panel-body">
+            <div id="ho-list"><div class="ho-empty">Belum ada handover terekam…</div></div>
+        </div>
+    </div>
+
+    <!-- Mini-Chart Delay -->
+    <div id="delay-chart-panel" class="panel">
+        <h3 class="panel-header" onclick="togglePanel('delay-chart-panel')">
+            <span>📈 Delay Real-Time</span>
+            <span class="collapse-icon">▾</span>
+        </h3>
+        <div class="panel-body">
+            <div class="dc-legend">
+                <div class="dc-leg-item">
+                    <span class="dc-leg-line" style="background:#ffee00;"></span>UT1
+                    <span class="dc-leg-val" id="dc-ut1" style="color:#ffee00;">— ms</span>
+                </div>
+                <div class="dc-leg-item">
+                    <span class="dc-leg-line" style="background:#44ddff;"></span>UT2
+                    <span class="dc-leg-val" id="dc-ut2" style="color:#44ddff;">— ms</span>
+                </div>
+            </div>
+            <svg id="delay-svg" viewBox="0 0 280 70" preserveAspectRatio="none">
+                <line x1="0" y1="35" x2="280" y2="35" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+                <polyline id="dc-line-ut1" fill="none" stroke="#ffee00" stroke-width="1.8" points=""/>
+                <polyline id="dc-line-ut2" fill="none" stroke="#44ddff" stroke-width="1.8" points=""/>
+                <text class="dc-axis-label" id="dc-ymax" x="3" y="10">— ms</text>
+                <text class="dc-axis-label" x="3" y="68">0 ms</text>
+            </svg>
+        </div>
+    </div>
+
+    <!-- Source badge & Tick -->
+    <div id="source-badge" class="offline">CTRL OFFLINE</div>
+    <div id="tick-badge">TICK <span id="tick-num">0</span></div>
+
+    <!-- Camera Controls -->
+    <div id="camera-controls">
+        <button class="cam-btn" id="btn-free-cam" onclick="toggleFreeCam()">🔓 FREE CAM</button>
+        <button class="cam-btn" id="btn-reset-cam" onclick="resetCamera()">🏠 RESET VIEW</button>
+        <button class="cam-btn" id="btn-deselect" onclick="deselectSatellite()" style="display:none;">✕ DESELECT</button>
+    </div>
+
+    <!-- Satellite Info Popup -->
+    <div id="sat-info-popup">
+        <span id="sat-info-close" onclick="deselectSatellite()">✕</span>
+        <h4 id="sat-info-title">SATELLITE INFO</h4>
+        <div class="info-row"><span>Slot</span><span class="info-val" id="si-slot">—</span></div>
+        <div class="info-row"><span>Nama</span><span class="info-val" id="si-name">—</span></div>
+        <div class="info-row"><span>Elevasi</span><span class="info-val" id="si-elev">—</span></div>
+        <div class="info-row"><span>Altitude</span><span class="info-val" id="si-alt">—</span></div>
+        <div class="info-row"><span>Jarak User</span><span class="info-val" id="si-dist-user">—</span></div>
+        <div class="info-row"><span>Jarak GW</span><span class="info-val" id="si-dist-gw">—</span></div>
+        <div class="info-row"><span>ISL Aktif</span><span class="info-val" id="si-isl-count">—</span></div>
+        <div class="info-row"><span>Peran</span><span class="info-val" id="si-role">—</span></div>
+    </div>
+
+    <!-- Hover Tooltip -->
+    <div id="hover-tooltip">
+        <div class="ht-head">
+            <span class="ht-dot" id="ht-dot"></span>
+            <span class="ht-id" id="ht-id">—</span>
+            <span class="ht-role" id="ht-role">—</span>
+        </div>
+        <div class="ht-name" id="ht-name">—</div>
+        <div class="ht-grid">
+            <span class="ht-k">Elevasi</span>      <span class="ht-v" id="ht-elev">—</span>
+            <span class="ht-k">Altitude</span>     <span class="ht-v" id="ht-alt">—</span>
+            <span class="ht-k">Jarak UT1</span>    <span class="ht-v" id="ht-dist-user">—</span>
+            <span class="ht-k">Jarak GW</span>     <span class="ht-v" id="ht-dist-gw">—</span>
+            <span class="ht-k">ISL Aktif</span>    <span class="ht-v" id="ht-isl">—</span>
+        </div>
+        <div class="ht-elev-bar"><div class="ht-elev-fill" id="ht-elev-fill" style="width:0%"></div></div>
+    </div>
+</div>
+
+    <script src="js/01-config-init.js"></script>
+    <script src="js/02-render.js"></script>
+    <script src="js/03-ui-helpers.js"></script>
+    <script src="js/04-api.js"></script>
+    <script src="js/05-camera.js"></script>
+    <script src="js/06-interactions.js"></script>
+    <script src="js/07-panels.js"></script>
+    <script src="js/08-main.js"></script>
+</body>
+</html>
