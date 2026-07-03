@@ -1,5 +1,4 @@
-// ── Main update function ───────────────────────────────────────
-    async function fetchAPI() {
+async function fetchAPI() {
         // ── QH1 FIX: Cegah eksekusi concurrent ───────────────────
         // Jika fetchAPI sebelumnya belum selesai, skip tick ini.
         // Mencegah clearEntities() dipanggil dua kali bersamaan
@@ -321,3 +320,5 @@
             // ─────────────────────────────────────────────────────
         }
     }
+
+    // ── Camera State ─────────────────────────────────────────────

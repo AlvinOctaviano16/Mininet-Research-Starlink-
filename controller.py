@@ -120,6 +120,31 @@ class StarlinkController(app_manager.RyuApp):
         self._clear_flows_on_switch(datapath)
         self.logger.info(f"🧹 [STARTUP] Stale flows dibersihkan dari s{dpid}")
 
+        # ── ARAH 2 (Bagian 3): Default-DROP di port ISL non-aktif ────────
+        # Topologi Mininet full-mesh menyediakan 14 port ISL fisik per
+        # satelit, tapi hanya 3 yang dipakai (3-laser). Tanpa penegakan,
+        # paket bisa "bocor" lewat port yang secara logika tak ada ISL-nya.
+        #
+        # Solusi: pasang DROP priority 1 (default-deny) di SEMUA port ISL.
+        # Flow forward rute (priority 20) akan MENANG di port aktif,
+        # sisanya (port non-aktif) tetap DROP. Begitu sebuah port tak lagi
+        # punya flow forward (setelah cleanup), DROP 1 langsung menutupnya.
+        #
+        # Hanya untuk SATELIT (dpid 1-15). Match eth_type IPv4/ARP saja →
+        # LLDP (0x88cc) TIDAK kena, topology discovery tetap jalan.
+        if 1 <= dpid <= 15:
+            parser = datapath.ofproto_parser
+            for j in range(1, 16):
+                if j == dpid:
+                    continue                 # tak ada ISL ke diri sendiri
+                isl_port = j + 3             # eth(target+3): eth4..eth18
+                for eth_type in (0x0800, 0x0806):
+                    self.add_flow(
+                        datapath, 1,
+                        parser.OFPMatch(eth_type=eth_type, in_port=isl_port),
+                        [])                  # action kosong = DROP
+            self.logger.info(f"🛡️ [ANTI-BOCOR] Default-DROP terpasang di 14 port ISL s{dpid}")
+
     @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
     def link_delete_handler(self, ev):
         """Telinga untuk mendengarkan jika ada kabel laser antar-satelit yang putus"""
@@ -457,8 +482,12 @@ class StarlinkController(app_manager.RyuApp):
                 # Egress SHARED: kedua UT pakai egress yang sama.
                 # egp1==egp2 di _install_antenna_flows_v2 → hairpin
                 # otomatis pakai OFPP_IN_PORT (same-port reflect).
+                # ── ARAH 2 (Bagian 1): Guard path — kirim None jika path
+                # kosong agar antena UT TIDAK diarahkan ke ingress buntu
+                # (mencegah paket bocor ke satelit tak-reachable).
                 self._install_antenna_flows_v2(
-                    ingress_sat, egress_sat, ingress_ut2, egress_sat)
+                    ingress_sat if sat_path_ut1 else None, egress_sat,
+                    ingress_ut2 if sat_path_ut2 else None, egress_sat)
 
                 hub.sleep(0.1)
 
@@ -470,6 +499,14 @@ class StarlinkController(app_manager.RyuApp):
                     if nid in self.datapaths:
                         self.logger.info(f"🧹 [CLEANUP] Hapus flow stale dari {node}")
                         self._clear_flows_on_switch(self.datapaths[nid])
+
+                # ── ARAH 2 (Bagian 2): Isolasi UT yang tak punya rute ──
+                # Jika sebuah UT kehilangan rute (path kosong), putus total
+                # agar paket tidak bocor lewat flow lama / port fisik.
+                if not ut1_has_route:
+                    self._clear_ut_flows(1)
+                if not ut2_has_route:
+                    self._clear_ut_flows(2)
 
                 # ── Update state ─────────────────────────────────────
                 self.active_ingress          = ingress_sat
@@ -640,6 +677,41 @@ class StarlinkController(app_manager.RyuApp):
                 match=match
             )
             datapath.send_msg(mod)
+    
+    def _clear_dst_on_all(self, dst_ip):
+        """Hapus semua flow (IPv4+ARP) untuk dst_ip tertentu di SEMUA switch.
+        Dipakai saat sebuah UT kehilangan rute → paket menuju IP itu
+        benar-benar di-drop, tidak bocor lewat flow lama."""
+        for dpid, dp in self.datapaths.items():
+            ofp = dp.ofproto
+            p   = dp.ofproto_parser
+            for eth_type, field in ((0x0800, 'ipv4_dst'), (0x0806, 'arp_tpa')):
+                match = p.OFPMatch(**{'eth_type': eth_type, field: dst_ip})
+                dp.send_msg(p.OFPFlowMod(
+                    datapath=dp, command=ofp.OFPFC_DELETE,
+                    out_port=ofp.OFPP_ANY, out_group=ofp.OFPG_ANY,
+                    match=match))
+
+    def _clear_ut_flows(self, ut_id):
+        """Putus TOTAL sebuah UT saat ia tak punya rute.
+
+        ut_id: 1 (UT1) atau 2 (UT2).
+        Dua langkah:
+          1. Clear semua flow di ANTENA UT (s16=UT1 / s18=UT2) →
+             gerbang UT tertutup, paket UT tak bisa masuk jaringan.
+          2. Clear flow dst=IP_UT di semua satelit → jaring pengaman
+             arah turun (paket menuju UT di-drop, tak bocor via flow lama).
+        """
+        if ut_id == 1:
+            ant_dpid, ut_ip = 16, '10.0.0.1'
+        else:
+            ant_dpid, ut_ip = 18, '10.0.0.2'
+        # Langkah 1: tutup gerbang antena UT
+        if ant_dpid in self.datapaths:
+            self._clear_flows_on_switch(self.datapaths[ant_dpid])
+        # Langkah 2: hapus flow menuju IP UT di semua satelit
+        self._clear_dst_on_all(ut_ip)
+        self.logger.info(f"🚫 [ISOLASI UT{ut_id}] Tak ada rute — flow UT{ut_id} dibersihkan total")
 
     def _run_tc_batch(self, iface_tuples):
         if not iface_tuples:
@@ -689,15 +761,15 @@ class StarlinkController(app_manager.RyuApp):
         if is_transient and transient_type and affected_interface:
             if transient_type in ('FULL',):
                 dynamic_loss += self.TRANSIENT_LOSS_ADD
-            elif transient_type == 'INGRESS' and 's10-eth' in affected_interface:
+            elif transient_type == 'INGRESS' and 's16-eth' in affected_interface:
                 dynamic_loss += self.TRANSIENT_LOSS_ADD
             elif transient_type == 'EGRESS' and '-eth2' in affected_interface:
                 dynamic_loss += self.TRANSIENT_LOSS_ADD
             elif transient_type == 'RELAY':
                 if ('-eth' in affected_interface and 'eth1' not in affected_interface
                         and 'eth2' not in affected_interface
-                        and 's10' not in affected_interface
-                        and 's11' not in affected_interface):
+                        and 's16' not in affected_interface
+                        and 's17' not in affected_interface):
                     dynamic_loss += self.TRANSIENT_LOSS_ADD * 0.4
 
         return round(min(dynamic_loss, 15.0), 3)

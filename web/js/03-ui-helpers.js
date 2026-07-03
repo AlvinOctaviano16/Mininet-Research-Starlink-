@@ -1,5 +1,4 @@
-// ── Update UI teks ────────────────────────────────────────────
-    function updateControllerOfflineUI() {
+function updateControllerOfflineUI() {
         document.getElementById('connection-dot').className             = 'offline';
         document.getElementById('panel-title').textContent              = 'Controller Offline';
         document.getElementById('ctrl-offline-banner').style.display    = 'block';
@@ -80,3 +79,5 @@
         document.getElementById('dc-line-ut1').setAttribute('points', toPoints(delayHistUt1));
         document.getElementById('dc-line-ut2').setAttribute('points', toPoints(delayHistUt2));
     }
+
+    // ── Main update function ───────────────────────────────────────

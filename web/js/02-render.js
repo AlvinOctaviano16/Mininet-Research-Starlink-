@@ -217,3 +217,5 @@ function updateHtmlLabels(sats) {
             }
         });
     }
+
+    // ── Update UI teks ────────────────────────────────────────────
