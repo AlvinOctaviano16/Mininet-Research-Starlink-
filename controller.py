@@ -12,6 +12,13 @@ import os
 import subprocess
 import time
 
+# ── infra/replay §13.7: sumber tunggal logika handover (LANGKAH 1-3 §6). ──
+# Dipakai controller (wrapper calculate_handover_points) & harness offline.
+# CATATAN: build_greedy_topology (topology.py) SENGAJA belum di-wire ke
+# update_network_graph (Opsi A) — graph & TC ISL terjalin & TC asimetris,
+# lihat CLAUDE.md §6/§10. Ditunda ke Tahap 3+.
+import handover
+
 class StarlinkController(app_manager.RyuApp):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
 
@@ -934,81 +941,29 @@ class StarlinkController(app_manager.RyuApp):
           (ingress_ut1, ingress_ut1_name, ingress_ut2, ingress_ut2_name,
            egress, egress_name, sat_path_ut1, sat_path_ut2)
         """
-        # ── LANGKAH 1: Ingress per-UT (elevasi) + egress shared (jarak GW)
-        best_ingress_ut1 = best_ingress_ut1_name = None
-        best_ingress_ut2 = best_ingress_ut2_name = None
-        best_egress      = best_egress_name      = None
-        highest_elev_ut1 = -1.0
-        highest_elev_ut2 = -1.0
-        shortest_gw_dist = float('inf')
+        # ── LANGKAH 1-3 diekstraksi ke handover.select_handover_points (§13.7).
+        # SATU sumber kebenaran dgn harness offline. Perilaku IDENTIK: controller
+        # memasok cek port nyata via dead_ports & hysteresis via active_egress_name.
+        # Nama satelit diturunkan dari s_id (ephemeris) — modul kembalikan s_id saja.
+        result = handover.select_handover_points(
+            self.ephemeris_data, self.G,
+            {'active_egress_name': self.active_egress_name},
+            is_port_alive=lambda sat_num, port: (sat_num, port) not in self.dead_ports)
 
-        for s_id, data in self.ephemeris_data['satellites'].items():
-            trajectory = data['trajectory'][self.current_step_index]
-            sat_num    = int(s_id[1:])
-            sat_name   = data['name']
+        best_ingress_ut1 = result['ingress_ut1']
+        best_ingress_ut2 = result['ingress_ut2']
+        best_egress      = result['egress']
+        sat_path_ut1     = result['path_ut1']
+        sat_path_ut2     = result['path_ut2']
+        highest_elev_ut1 = result['ingress_ut1_elev']
+        highest_elev_ut2 = result['ingress_ut2_elev']
+        shortest_gw_dist = result['egress_gw_km']
 
-            # Ingress UT1: elevasi tertinggi dari Makassar (port 1 hidup)
-            if (sat_num, 1) not in self.dead_ports:
-                elev = trajectory['elevation_deg']
-                if elev > highest_elev_ut1 and elev >= self.min_elevation_deg:
-                    highest_elev_ut1      = elev
-                    best_ingress_ut1      = s_id
-                    best_ingress_ut1_name = sat_name
-
-            # Ingress UT2: elevasi tertinggi dari Pare-Pare (port 3 hidup)
-            if (sat_num, 3) not in self.dead_ports:
-                elev_ut2 = trajectory.get('elevation_ut2_deg', 0)
-                if elev_ut2 > highest_elev_ut2 and elev_ut2 >= self.min_elevation_deg:
-                    highest_elev_ut2      = elev_ut2
-                    best_ingress_ut2      = s_id
-                    best_ingress_ut2_name = sat_name
-
-            # Egress SHARED: jarak GW minimum (port 2 hidup)
-            if (sat_num, 2) not in self.dead_ports:
-                dist_gw = trajectory['distance_gw_km']
-                if dist_gw < shortest_gw_dist:
-                    shortest_gw_dist = dist_gw
-                    best_egress      = s_id
-                    best_egress_name = sat_name
-
-        # ── LANGKAH 2: Egress hysteresis (anti ping-pong) ────────────
-        # Pertahankan egress lama jika kandidat baru tidak cukup lebih
-        # dekat (< EGRESS_HYSTERESIS_KM). Mencerminkan transisi
-        # nearest → nearest-available pada Starlink nyata.
-        if (self.active_egress_name and
-                best_egress_name != self.active_egress_name):
-            active_slot = None
-            for s_id, data in self.ephemeris_data['satellites'].items():
-                if data['name'] == self.active_egress_name:
-                    active_slot = s_id
-                    break
-            if active_slot is not None:
-                sat_num = int(active_slot[1:])
-                if (sat_num, 2) not in self.dead_ports:
-                    old_dist = self.ephemeris_data['satellites'][active_slot][
-                        'trajectory'][self.current_step_index]['distance_gw_km']
-                    if old_dist - shortest_gw_dist < self.EGRESS_HYSTERESIS_KM:
-                        best_egress      = active_slot
-                        best_egress_name = self.active_egress_name
-                        shortest_gw_dist = old_dist
-
-        # ── LANGKAH 3: Path Dijkstra ingress→egress (graph satelit) ──
-        def _path(ingress, egress):
-            """Shortest path ingress→egress. [S] jika sama (bent-pipe)."""
-            if not ingress or not egress:
-                return None
-            if ingress == egress:
-                return [ingress]
-            if not self.G.has_node(ingress) or not self.G.has_node(egress):
-                return None
-            try:
-                return nx.shortest_path(self.G, source=ingress,
-                                        target=egress, weight='weight')
-            except (nx.NetworkXNoPath, nx.NodeNotFound):
-                return None
-
-        sat_path_ut1 = _path(best_ingress_ut1, best_egress)
-        sat_path_ut2 = _path(best_ingress_ut2, best_egress)
+        def _sat_name(s_id):
+            return self.ephemeris_data['satellites'][s_id]['name'] if s_id else None
+        best_ingress_ut1_name = _sat_name(best_ingress_ut1)
+        best_ingress_ut2_name = _sat_name(best_ingress_ut2)
+        best_egress_name      = _sat_name(best_egress)
 
         # ── Logging ──────────────────────────────────────────────────
         if best_ingress_ut1:

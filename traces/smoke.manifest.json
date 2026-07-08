@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "type": "trace",
+  "trace_file": "smoke.jsonl",
+  "sha256": "66b23405951bc7ed7b02af40226f924c765ed2bfd42539cd65c9529977466895",
+  "num_ticks": 60,
+  "tick_interval_s": 1,
+  "recorded_start": "2026-07-08T12:41:49+08:00",
+  "recorded_end": "2026-07-08T12:44:03+08:00",
+  "recorder_git_commit": "41c1fffa4720de60aa60628e9d84614c44cd351c",
+  "tle_source": "CelesTrak starlink group",
+  "tle_fetched_at": null,
+  "ground": {
+    "ut1": [
+      -5.233164,
+      119.502933
+    ],
+    "ut2": [
+      -4.013778,
+      119.622667
+    ],
+    "gw": [
+      -5.172707,
+      119.433159
+    ]
+  },
+  "constants": {
+    "min_elevation_deg": 25.0,
+    "slots": 15,
+    "preemption_margin_deg": 15.0,
+    "altitude_km": [
+      400,
+      700
+    ]
+  },
+  "notes": ""
+}

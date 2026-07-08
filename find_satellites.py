@@ -1,14 +1,103 @@
 #/home/octaviano16/Documents/Starlink-Research/mininet-implementation/find_satellites.py
 
-from skyfield.api import load, wgs84
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import argparse
+import hashlib
 import json
 import os
+import subprocess
+import sys
 import time
 
 SLOT_STATE_FILE = "slot_assignment_state.json"
 
-def run_live_tracker():
+# WITA (UTC+8) untuk timestamp ISO8601 lengkap (tanggal+timezone) di trace
+# manifest — menambal kelemahan timestamp_wita snapshot yang hanya HH:MM:SS
+# tanpa tanggal (§13.3).
+WITA_TZ = timezone(timedelta(hours=8))
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# Helper record/replay (§13) — TIDAK menyentuh logika live.
+# ─────────────────────────────────────────────────────────────────────────
+
+def _git_commit():
+    """`git rev-parse HEAD`; None jika gagal (di luar repo, git tak ada, dll)."""
+    try:
+        out = subprocess.run(
+            ['git', 'rev-parse', 'HEAD'],
+            capture_output=True, text=True, check=True,
+        )
+        return out.stdout.strip()
+    except Exception:
+        return None
+
+
+def _sha256_and_lines(path):
+    """Kembalikan (sha256_hex, jumlah_baris) file, dibaca sekali (streaming)."""
+    h = hashlib.sha256()
+    nlines = 0
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(65536), b''):
+            h.update(chunk)
+            nlines += chunk.count(b'\n')
+    return h.hexdigest(), nlines
+
+
+def _trace_manifest_path(trace_path):
+    """Sidecar manifest path: <trace tanpa ext>.manifest.json (§13.1)."""
+    base, _ = os.path.splitext(trace_path)
+    return base + '.manifest.json'
+
+
+def _write_trace_manifest(record_path, recorded_start, recorded_end,
+                          tle_fetched_at):
+    """Tulis sidecar `<trace>.manifest.json` (§13.3).
+
+    num_ticks & sha256 dihitung dari file trace itu sendiri (otoritatif,
+    konsisten dengan hash). Dipanggil di blok finally saat perekaman berhenti
+    (normal exit / KeyboardInterrupt) — jika manifest tak ada, harness menolak
+    trace (fail-fast §13.3).
+    """
+    sha, num_ticks = _sha256_and_lines(record_path)
+    manifest = {
+        "schema_version": 1,
+        "type": "trace",
+        "trace_file": os.path.basename(record_path),
+        "sha256": sha,
+        "num_ticks": num_ticks,
+        "tick_interval_s": 1,
+        "recorded_start": recorded_start,
+        "recorded_end": recorded_end,
+        "recorder_git_commit": _git_commit(),
+        "tle_source": "CelesTrak starlink group",
+        "tle_fetched_at": tle_fetched_at,   # null jika pakai cache saat startup
+        "ground": {
+            "ut1": [-5.233164, 119.502933],
+            "ut2": [-4.013778, 119.622667],
+            "gw":  [-5.172707, 119.433159],
+        },
+        "constants": {
+            "min_elevation_deg": 25.0,
+            "slots": 15,
+            "preemption_margin_deg": 15.0,
+            "altitude_km": [400, 700],
+        },
+        "notes": "",
+    }
+    manifest_path = _trace_manifest_path(record_path)
+    tmp = manifest_path + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(manifest, f, indent=2)
+    os.replace(tmp, manifest_path)
+    return manifest_path, sha, num_ticks
+
+
+def run_live_tracker(record_path=None, duration=None):
+    # Lazy-import Skyfield: hanya mode live yang butuh. Replay/harness offline
+    # tidak menyentuh Skyfield sama sekali (§13.4). Semantik live tidak berubah.
+    from skyfield.api import load, wgs84
+
     print("Mendownload Data TLE Starlink terbaru dari CelesTrak...")
     ts = load.timescale()
     url = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle'
@@ -45,6 +134,20 @@ def run_live_tracker():
     json_filename = "mesh_ephemeris_dynamic.json"
     tmp_filename  = json_filename + ".tmp"
 
+    # ── Setup RECORD (§13.4) — side-effect dari mode live ────────
+    # Tidak mengubah alur live; hanya menyalin snapshot yang SAMA (yang
+    # dilihat controller) ke trace JSONL. Manifest ditulis di finally.
+    record_file    = None
+    recorded_start = None
+    tle_fetched_at = None   # cache saat startup → null (§13.3)
+    tick_count     = 0
+    if record_path is not None:
+        os.makedirs(os.path.dirname(record_path) or '.', exist_ok=True)
+        record_file = open(record_path, 'a')
+        print(f"   [RECORD] Merekam trace → {record_path}"
+              + (f" (durasi {duration} tick)" if duration else " (sampai Ctrl+C)"))
+    # ─────────────────────────────────────────────────────────────
+
     print("Memulai Pelacakan Satelit Real-Time (Update setiap 1 detik)...")
     print("Tekan Ctrl+C untuk menghentikan program.\n")
     print("-" * 55)
@@ -61,12 +164,15 @@ def run_live_tracker():
     except (FileNotFoundError, json.JSONDecodeError):
         print(f"   [SLOT] Tidak ada state lama — mulai dari kosong")
     # ─────────────────────────────────────────────────────────────
-    
+
     # --- KONFIGURASI PREEMPTION / HYSTERESIS ---
-    # Satelit baru hanya bisa menggusur satelit lama jika elevasinya 
-    # LEBIH TINGGI sebesar margin ini. Ini menjaga stabilitas topologi 
+    # Satelit baru hanya bisa menggusur satelit lama jika elevasinya
+    # LEBIH TINGGI sebesar margin ini. Ini menjaga stabilitas topologi
     # sekaligus memangkas link delay saat ada satelit yang jauh lebih dekat.
-    PREEMPTION_MARGIN_DEG = 15.0 
+    PREEMPTION_MARGIN_DEG = 15.0
+
+    if record_file is not None:
+        recorded_start = datetime.now(WITA_TZ).isoformat(timespec='seconds')
 
     try:
         while True:
@@ -77,6 +183,7 @@ def run_live_tracker():
                 if new_sats is not None:
                     satellites = new_sats
                     last_tle_download = new_time
+                    tle_fetched_at = datetime.now(WITA_TZ).isoformat(timespec='seconds')
                     print("[TLE] Refresh berhasil.\n")
                 else:
                     print("[TLE] Refresh gagal — pakai TLE lama, coba lagi nanti.\n")
@@ -139,7 +246,7 @@ def run_live_tracker():
             visible_by_name = {item['name']: item for item in visible_sats}
 
             # 3. STICKY SLOT LOGIC DENGAN PREEMPTION (PENGGUSURAN)
-            
+
             # Langkah A: Hapus slot yang satelitnya sudah tenggelam (< 25 derajat)
             for s_id in list(slot_assignment.keys()):
                 if slot_assignment[s_id] not in visible_by_name:
@@ -151,12 +258,12 @@ def run_live_tracker():
             unassigned = [item for item in visible_sats if item['name'] not in assigned_names]
 
             # Langkah B: Isi slot yang kosong secara natural terlebih dahulu
-            all_slots  = [f"s{i}" for i in range(1, 16)]   
+            all_slots  = [f"s{i}" for i in range(1, 16)]
             empty_slots = sorted(
                 [s for s in all_slots if s not in slot_assignment],
                 key=lambda x: int(x[1:])
             )
-            
+
             while empty_slots and unassigned:
                 s_id = empty_slots.pop(0)
                 best_new = unassigned.pop(0)
@@ -165,30 +272,30 @@ def run_live_tracker():
                 print(f"   [SLOT] {s_id} ← {best_new['name']} (Masuk slot kosong, elev_best: {best_new['elev_best']:.1f}°)")
 
             # Langkah C: PREEMPTION LOGIC (Menggusur satelit yang mulai menjauh)
-            # Selama masih ada kandidat satelit unassigned, kita cek apakah ada yang 
+            # Selama masih ada kandidat satelit unassigned, kita cek apakah ada yang
             # kemampuannya jauh melampaui satelit terburuk yang sedang memegang slot.
             swap_occurred = True
             while swap_occurred and unassigned:
                 swap_occurred = False
-                
+
                 # Cari satelit dengan performa paling buruk (elevasi terendah) di slot saat ini
                 assigned_items = [(s_id, visible_by_name[sat_name]) for s_id, sat_name in slot_assignment.items()]
                 assigned_items.sort(key=lambda x: x[1]['elev_best'])
                 worst_s_id, worst_item = assigned_items[0]
-                
+
                 # Kandidat terbaik yang belum dapat slot
-                best_unassigned = unassigned[0] 
+                best_unassigned = unassigned[0]
 
                 # Cek apakah kandidat baru mengalahkan satelit terburuk + margin hysteresis
                 # ── Masalah 2 FIX: bandingkan elev_best (adil UT1 & UT2) ──
                 if best_unassigned['elev_best'] > (worst_item['elev_best'] + PREEMPTION_MARGIN_DEG):
                     print(f"   [HANDOVER] {worst_s_id}: {worst_item['name']} ({worst_item['elev_best']:.1f}°) DIGUSUR oleh {best_unassigned['name']} ({best_unassigned['elev_best']:.1f}°)")
-                    
+
                     # Lakukan transisi
                     slot_assignment[worst_s_id] = best_unassigned['name']
                     assigned_names.remove(worst_item['name'])
                     assigned_names.add(best_unassigned['name'])
-                    
+
                     unassigned.pop(0) # Buang kandidat dari antrian unassigned
                     swap_occurred = True # Ulangi pengecekan jika masih ada kandidat lain
 
@@ -199,7 +306,7 @@ def run_live_tracker():
 
             jumlah_tersedia = len(selected_sats)
             waktu_wita = (waktu_sekarang_utc.astimezone()).strftime('%H:%M:%S')
-            
+
             print(f"[{waktu_wita}] Topologi saat ini: {jumlah_tersedia} node (Stabil dengan evaluasi jarak dinamis).")
 
             # 4. Bangun JSON Snapshot
@@ -211,7 +318,7 @@ def run_live_tracker():
 
             for s_id, item in selected_sats:
                 sat  = item['sat']
-                
+
                 diff_gw = sat - gateway_loc
                 _, _, dist_gw = diff_gw.at(skyfield_t).altaz()
 
@@ -260,6 +367,16 @@ def run_live_tracker():
                 json.dump(ephemeris_db, f, indent=4)
             os.replace(tmp_filename, json_filename)
 
+            # ── Hook RECORD (§13.4): tulis snapshot ke trace JSONL ──
+            # Tepat setelah os.replace agar trace = PERSIS apa yang dilihat
+            # controller (produk jadi). Compact (json.dumps tanpa indent) +
+            # \n, append + flush per baris (crash-safe: rugi maks 1 baris).
+            tick_count += 1
+            if record_file is not None:
+                record_file.write(json.dumps(ephemeris_db) + "\n")
+                record_file.flush()
+            # ────────────────────────────────────────────────────────
+
             # ── QF1 FIX: Simpan slot_assignment ke file ─────────
             # Atomic write agar controller tidak baca file setengah jadi.
             try:
@@ -271,10 +388,152 @@ def run_live_tracker():
                 print(f"   [SLOT] Gagal simpan state: {e}")
             # ────────────────────────────────────────────────────
 
+            # ── Batas durasi record (§13.4) — opsional ──────────
+            if duration is not None and tick_count >= duration:
+                print(f"   [RECORD] Durasi {duration} tick tercapai — berhenti.")
+                break
+            # ────────────────────────────────────────────────────
+
             time.sleep(1)
 
     except KeyboardInterrupt:
         print("\nPelacakan dihentikan.")
+    finally:
+        # ── Finalisasi RECORD: tulis manifest (§13.3) ───────────
+        if record_file is not None:
+            try:
+                record_file.flush()
+            finally:
+                record_file.close()
+            recorded_end = datetime.now(WITA_TZ).isoformat(timespec='seconds')
+            manifest_path, sha, num_ticks = _write_trace_manifest(
+                record_path, recorded_start, recorded_end, tle_fetched_at)
+            print(f"   [RECORD] Selesai: {num_ticks} tick, sha256={sha[:8]}…")
+            print(f"   [RECORD] Manifest → {manifest_path}")
+        # ────────────────────────────────────────────────────────
+
+
+def run_replay(trace_path, start_tick=0, num_ticks=None, speed=1.0):
+    """Injeksi trace JSONL ke mesh_ephemeris_dynamic.json (§13.4).
+
+    TANPA Skyfield / download TLE / logika slot / tulis slot_assignment_state.
+    Verifikasi manifest + sha256 SEBELUM mulai (fail-fast); mismatch → exit
+    keras. Pola tulis mesh = tmp + os.replace yang SAMA dengan mode live.
+    """
+    if not os.path.exists(trace_path):
+        print(f"[REPLAY] ERROR: trace tidak ditemukan: {trace_path}",
+              file=sys.stderr)
+        sys.exit(1)
+
+    manifest_path = _trace_manifest_path(trace_path)
+    if not os.path.exists(manifest_path):
+        print(f"[REPLAY] ERROR: manifest tidak ditemukan: {manifest_path}\n"
+              f"         Trace ditolak (fail-fast §13.3).", file=sys.stderr)
+        sys.exit(1)
+
+    with open(manifest_path) as f:
+        manifest = json.load(f)
+    expected_sha = manifest.get("sha256")
+    actual_sha, total_lines = _sha256_and_lines(trace_path)
+    if expected_sha != actual_sha:
+        print(f"[REPLAY] ERROR: sha256 trace TIDAK cocok dengan manifest!\n"
+              f"         manifest: {expected_sha}\n"
+              f"         file    : {actual_sha}\n"
+              f"         Trace berubah sejak direkam — replay dibatalkan.",
+              file=sys.stderr)
+        sys.exit(1)
+
+    # Muat baris trace (abaikan baris kosong di ekor, mis. crash mid-write).
+    with open(trace_path) as f:
+        lines = [ln for ln in f if ln.strip()]
+    total = len(lines)
+
+    if start_tick < 0 or start_tick >= total:
+        print(f"[REPLAY] ERROR: --start-tick {start_tick} di luar range "
+              f"[0, {total}).", file=sys.stderr)
+        sys.exit(1)
+    end = total if num_ticks is None else min(start_tick + num_ticks, total)
+
+    if speed <= 0:
+        print(f"[REPLAY] ERROR: --speed harus > 0 (diberi {speed}).",
+              file=sys.stderr)
+        sys.exit(1)
+    interval = 1.0 / speed
+
+    json_filename = "mesh_ephemeris_dynamic.json"
+    tmp_filename  = json_filename + ".tmp"
+
+    print(f"[REPLAY] Trace  : {trace_path}")
+    print(f"[REPLAY] sha256 : {actual_sha[:16]}… (cocok dengan manifest ✅)")
+    print(f"[REPLAY] Window : tick {start_tick}..{end - 1} "
+          f"({end - start_tick} tick), speed {speed}x")
+    print(f"[REPLAY] Target : {json_filename}")
+    print("-" * 55)
+
+    injected = 0
+    try:
+        for tick in range(start_tick, end):
+            snapshot = json.loads(lines[tick])
+            # Tulis compact (parse→dump) via pola tmp + os.replace yang SAMA
+            # dengan live (memuaskan guard JSONDecodeError controller).
+            with open(tmp_filename, 'w') as f:
+                json.dump(snapshot, f)
+            os.replace(tmp_filename, json_filename)
+            injected += 1
+            print(f"[REPLAY] tick {tick:>5}  →  {json_filename}  "
+                  f"(ts={snapshot.get('timestamp_wita')}, "
+                  f"nodes={len(snapshot.get('satellites', {}))})")
+            if tick < end - 1:
+                time.sleep(interval)
+    except KeyboardInterrupt:
+        print("\n[REPLAY] Dihentikan.")
+    print(f"[REPLAY] Selesai: {injected} tick di-inject.")
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog='find_satellites.py',
+        description='Radar satelit Starlink — mode live / record / replay '
+                    '(§13.4). Mode WAJIB eksplisit (fail-fast).')
+    p.add_argument('--live', action='store_true',
+                   help='Mode live tracking (TLE + wall clock).')
+    p.add_argument('--record', metavar='PATH',
+                   help='Rekam trace JSONL (HANYA valid bersama --live).')
+    p.add_argument('--duration', type=int, metavar='N',
+                   help='Batas jumlah tick untuk record (opsional; '
+                        'tanpa ini rekam sampai Ctrl+C).')
+    p.add_argument('--replay', metavar='PATH',
+                   help='Mode replay: injeksi trace JSONL ke mesh file.')
+    p.add_argument('--start-tick', type=int, default=0, metavar='N',
+                   help='Tick awal window replay (default 0).')
+    p.add_argument('--num-ticks', type=int, metavar='M',
+                   help='Jumlah tick window replay (opsional; default s/d akhir).')
+    p.add_argument('--speed', type=float, default=1.0, metavar='X',
+                   help='Kecepatan replay (default 1.0; in-emulator WAJIB 1.0).')
+    return p
+
+
+def main():
+    parser = build_parser()
+    args = parser.parse_args()
+
+    # ── Validasi mode (fail-fast §13.4) — parser.error → exit code 2 ──
+    if args.live and args.replay:
+        parser.error('--live dan --replay tidak boleh dipakai bersamaan.')
+    if args.record and not args.live:
+        parser.error('--record hanya valid bersama --live.')
+    if args.duration is not None and not args.live:
+        parser.error('--duration hanya valid bersama --live.')
+    if not args.live and not args.replay:
+        parser.error('harus pilih salah satu mode: --live atau --replay '
+                     '(tidak ada mode default).')
+
+    if args.live:
+        run_live_tracker(record_path=args.record, duration=args.duration)
+    else:
+        run_replay(args.replay, start_tick=args.start_tick,
+                   num_ticks=args.num_ticks, speed=args.speed)
+
 
 if __name__ == '__main__':
-    run_live_tracker()
+    main()

@@ -26,3 +26,15 @@ Thumbs.db
 CLAUDE.md
 
 gp.php
+
+# infra/replay artefak (§13.1) — trace & run besar tidak di-commit,
+# tapi manifest DIKECUALIKAN agar bisa di-commit (reproducibility).
+# Catatan git: runs/*/ (direktori) tidak bisa di-negasi per-file, jadi
+# pakai runs/*/* (isi) supaya exception manifest.json berlaku.
+traces/*.jsonl
+runs/*/*
+!traces/*.manifest.json
+!runs/*/manifest.json
+
+# Fixtures golden test WAJIB di-commit (dibutuhkan test) — kecualikan dari *.json
+!tests/fixtures/*.json

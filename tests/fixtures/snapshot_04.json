@@ -1,0 +1,501 @@
+{
+  "timestamp_wita": "12:44:02",
+  "timestep_seconds": 1,
+  "satellites": {
+    "s1": {
+      "name": "STARLINK-31137",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 52.54,
+          "distance_user_km": 596.6,
+          "distance_gw_km": 600.78,
+          "elevation_ut2_deg": 52.95,
+          "distance_ut2_km": 593.74,
+          "ut2_visible": true,
+          "latitude": -4.8026,
+          "longitude": 122.5153,
+          "altitude_km": 483.2,
+          "isl_distance_km": {
+            "s2": 779.51,
+            "s3": 611.01,
+            "s4": 410.78,
+            "s5": 780.82,
+            "s6": 328.38,
+            "s7": 768.58,
+            "s8": 490.34,
+            "s9": 228.58,
+            "s10": 753.72,
+            "s11": 713.48,
+            "s12": 786.72,
+            "s13": 605.67,
+            "s14": 544.46,
+            "s15": 555.74
+          }
+        }
+      ]
+    },
+    "s2": {
+      "name": "STARLINK-3778",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 46.38,
+          "distance_user_km": 724.17,
+          "distance_gw_km": 725.55,
+          "elevation_ut2_deg": 38.89,
+          "distance_ut2_km": 816.99,
+          "ut2_visible": true,
+          "latitude": -8.8309,
+          "longitude": 117.4007,
+          "altitude_km": 542.35,
+          "isl_distance_km": {
+            "s1": 779.51,
+            "s3": 1027.11,
+            "s4": 775.83,
+            "s5": 1369.31,
+            "s6": 495.22,
+            "s7": 201.71,
+            "s8": 1253.15,
+            "s9": 577.46,
+            "s10": 427.05,
+            "s11": 695.8,
+            "s12": 578.09,
+            "s13": 981.22,
+            "s14": 878.49,
+            "s15": 842.2
+          }
+        }
+      ]
+    },
+    "s3": {
+      "name": "STARLINK-37151",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 38.41,
+          "distance_user_km": 709.65,
+          "distance_gw_km": 704.67,
+          "elevation_ut2_deg": 47.63,
+          "distance_ut2_km": 610.65,
+          "ut2_visible": true,
+          "latitude": -0.5441,
+          "longitude": 119.6502,
+          "altitude_km": 463.64,
+          "isl_distance_km": {
+            "s1": 611.01,
+            "s2": 1027.11,
+            "s4": 266.8,
+            "s5": 377.64,
+            "s6": 594.99,
+            "s7": 1122.84,
+            "s8": 623.51,
+            "s9": 703.78,
+            "s10": 717.01,
+            "s11": 453.74,
+            "s12": 1300.23,
+            "s13": 58.03,
+            "s14": 1151.49,
+            "s15": 1160.72
+          }
+        }
+      ]
+    },
+    "s4": {
+      "name": "STARLINK-32129",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 57.55,
+          "distance_user_km": 541.99,
+          "distance_gw_km": 538.88,
+          "elevation_ut2_deg": 72.52,
+          "distance_ut2_km": 484.4,
+          "ut2_visible": true,
+          "latitude": -2.7915,
+          "longitude": 119.7194,
+          "altitude_km": 463.59,
+          "isl_distance_km": {
+            "s1": 410.78,
+            "s2": 775.83,
+            "s3": 266.8,
+            "s5": 594.7,
+            "s6": 328.35,
+            "s7": 859.93,
+            "s8": 629.24,
+            "s9": 455.17,
+            "s10": 526.68,
+            "s11": 350.82,
+            "s12": 1037.53,
+            "s13": 235.72,
+            "s14": 930.59,
+            "s15": 933.07
+          }
+        }
+      ]
+    },
+    "s5": {
+      "name": "STARLINK-33999",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 26.04,
+          "distance_user_km": 970.91,
+          "distance_gw_km": 967.52,
+          "elevation_ut2_deg": 31.16,
+          "distance_ut2_km": 855.62,
+          "ut2_visible": true,
+          "latitude": 1.7286,
+          "longitude": 121.8532,
+          "altitude_km": 482.16,
+          "isl_distance_km": {
+            "s1": 780.82,
+            "s2": 1369.31,
+            "s3": 377.64,
+            "s4": 594.7,
+            "s6": 896.97,
+            "s7": 1439.65,
+            "s8": 512.36,
+            "s9": 943.61,
+            "s10": 1091.03,
+            "s11": 830.67,
+            "s12": 1551.99,
+            "s13": 432.49,
+            "s14": 1295.59,
+            "s15": 1317.53
+          }
+        }
+      ]
+    },
+    "s6": {
+      "name": "STARLINK-34417",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 82.92,
+          "distance_user_km": 467.95,
+          "distance_gw_km": 469.33,
+          "elevation_ut2_deg": 68.17,
+          "distance_ut2_km": 497.81,
+          "ut2_visible": true,
+          "latitude": -5.5545,
+          "longitude": 119.8666,
+          "altitude_km": 464.63,
+          "isl_distance_km": {
+            "s1": 328.38,
+            "s2": 495.22,
+            "s3": 594.99,
+            "s4": 328.35,
+            "s5": 896.97,
+            "s7": 543.1,
+            "s8": 769.75,
+            "s9": 218.99,
+            "s10": 432.73,
+            "s11": 471.17,
+            "s12": 715.34,
+            "s13": 562.3,
+            "s14": 696.79,
+            "s15": 685.91
+          }
+        }
+      ]
+    },
+    "s7": {
+      "name": "STARLINK-36742",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 39.0,
+          "distance_user_km": 733.53,
+          "distance_gw_km": 737.56,
+          "elevation_ut2_deg": 32.07,
+          "distance_ut2_km": 843.56,
+          "ut2_visible": true,
+          "latitude": -9.9393,
+          "longitude": 118.5888,
+          "altitude_km": 485.44,
+          "isl_distance_km": {
+            "s1": 768.58,
+            "s2": 201.71,
+            "s3": 1122.84,
+            "s4": 859.93,
+            "s5": 1439.65,
+            "s6": 543.1,
+            "s8": 1258.12,
+            "s9": 572.9,
+            "s10": 596.09,
+            "s11": 845.6,
+            "s12": 384.83,
+            "s13": 1083.43,
+            "s14": 743.33,
+            "s15": 702.92
+          }
+        }
+      ]
+    },
+    "s8": {
+      "name": "STARLINK-4759",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 32.51,
+          "distance_user_km": 924.44,
+          "distance_gw_km": 926.46,
+          "elevation_ut2_deg": 36.23,
+          "distance_ut2_km": 856.8,
+          "ut2_visible": true,
+          "latitude": -1.3922,
+          "longitude": 124.7354,
+          "altitude_km": 541.01,
+          "isl_distance_km": {
+            "s1": 490.34,
+            "s2": 1253.15,
+            "s3": 623.51,
+            "s4": 629.24,
+            "s5": 512.36,
+            "s6": 769.75,
+            "s7": 1258.12,
+            "s9": 699.21,
+            "s10": 1133.64,
+            "s11": 975.28,
+            "s12": 1249.03,
+            "s13": 657.33,
+            "s14": 884.99,
+            "s15": 916.3
+          }
+        }
+      ]
+    },
+    "s9": {
+      "name": "STARLINK-5607",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 66.69,
+          "distance_user_km": 621.7,
+          "distance_gw_km": 625.67,
+          "elevation_ut2_deg": 60.09,
+          "distance_ut2_km": 654.87,
+          "ut2_visible": true,
+          "latitude": -6.0989,
+          "longitude": 121.3475,
+          "altitude_km": 575.32,
+          "isl_distance_km": {
+            "s1": 228.58,
+            "s2": 577.46,
+            "s3": 703.78,
+            "s4": 455.17,
+            "s5": 943.61,
+            "s6": 218.99,
+            "s7": 572.9,
+            "s8": 699.21,
+            "s10": 627.12,
+            "s11": 663.02,
+            "s12": 637.23,
+            "s13": 680.07,
+            "s14": 531.56,
+            "s15": 521.97
+          }
+        }
+      ]
+    },
+    "s10": {
+      "name": "STARLINK-36347",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 49.21,
+          "distance_user_km": 598.33,
+          "distance_gw_km": 593.76,
+          "elevation_ut2_deg": 45.55,
+          "distance_ut2_km": 630.32,
+          "ut2_visible": true,
+          "latitude": -5.5145,
+          "longitude": 116.2259,
+          "altitude_km": 464.2,
+          "isl_distance_km": {
+            "s1": 753.72,
+            "s2": 427.05,
+            "s3": 717.01,
+            "s4": 526.68,
+            "s5": 1091.03,
+            "s6": 432.73,
+            "s7": 596.09,
+            "s8": 1133.64,
+            "s9": 627.12,
+            "s11": 300.12,
+            "s12": 933.6,
+            "s13": 664.99,
+            "s14": 1084.26,
+            "s15": 1063.39
+          }
+        }
+      ]
+    },
+    "s11": {
+      "name": "STARLINK-34037",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 48.68,
+          "distance_user_km": 626.28,
+          "distance_gw_km": 619.59,
+          "elevation_ut2_deg": 53.07,
+          "distance_ut2_km": 592.47,
+          "ut2_visible": true,
+          "latitude": -3.0602,
+          "longitude": 116.798,
+          "altitude_km": 482.84,
+          "isl_distance_km": {
+            "s1": 713.48,
+            "s2": 695.8,
+            "s3": 453.74,
+            "s4": 350.82,
+            "s5": 830.67,
+            "s6": 471.17,
+            "s7": 845.6,
+            "s8": 975.28,
+            "s9": 663.02,
+            "s10": 300.12,
+            "s12": 1133.02,
+            "s13": 399.15,
+            "s14": 1166.55,
+            "s15": 1156.95
+          }
+        }
+      ]
+    },
+    "s12": {
+      "name": "STARLINK-36712",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 29.27,
+          "distance_user_km": 875.3,
+          "distance_gw_km": 882.97,
+          "elevation_ut2_deg": 24.63,
+          "distance_ut2_km": 987.46,
+          "ut2_visible": false,
+          "latitude": -11.348,
+          "longitude": 121.532,
+          "altitude_km": 470.92,
+          "isl_distance_km": {
+            "s1": 786.72,
+            "s2": 578.09,
+            "s3": 1300.23,
+            "s4": 1037.53,
+            "s5": 1551.99,
+            "s6": 715.34,
+            "s7": 384.83,
+            "s8": 1249.03,
+            "s9": 637.23,
+            "s10": 933.6,
+            "s11": 1133.02,
+            "s13": 1273.25,
+            "s14": 488.44,
+            "s15": 441.62
+          }
+        }
+      ]
+    },
+    "s13": {
+      "name": "STARLINK-33721",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 41.63,
+          "distance_user_km": 696.73,
+          "distance_gw_km": 691.54,
+          "elevation_ut2_deg": 51.38,
+          "distance_ut2_km": 604.51,
+          "ut2_visible": true,
+          "latitude": -0.857,
+          "longitude": 119.3136,
+          "altitude_km": 482.76,
+          "isl_distance_km": {
+            "s1": 605.67,
+            "s2": 981.22,
+            "s3": 58.03,
+            "s4": 235.72,
+            "s5": 432.49,
+            "s6": 562.3,
+            "s7": 1083.43,
+            "s8": 657.33,
+            "s9": 680.07,
+            "s10": 664.99,
+            "s11": 399.15,
+            "s12": 1273.25,
+            "s14": 1144.09,
+            "s15": 1150.87
+          }
+        }
+      ]
+    },
+    "s14": {
+      "name": "STARLINK-33681",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 29.52,
+          "distance_user_km": 865.22,
+          "distance_gw_km": 874.08,
+          "elevation_ut2_deg": 26.62,
+          "distance_ut2_km": 930.6,
+          "ut2_visible": true,
+          "latitude": -8.7846,
+          "longitude": 124.7784,
+          "altitude_km": 467.9,
+          "isl_distance_km": {
+            "s1": 544.46,
+            "s2": 878.49,
+            "s3": 1151.49,
+            "s4": 930.59,
+            "s5": 1295.59,
+            "s6": 696.79,
+            "s7": 743.33,
+            "s8": 884.99,
+            "s9": 531.56,
+            "s10": 1084.26,
+            "s11": 1166.55,
+            "s12": 488.44,
+            "s13": 1144.09,
+            "s15": 49.85
+          }
+        }
+      ]
+    },
+    "s15": {
+      "name": "STARLINK-36618",
+      "trajectory": [
+        {
+          "time_offset_sec": 0,
+          "elevation_deg": 30.77,
+          "distance_user_km": 864.83,
+          "distance_gw_km": 873.62,
+          "elevation_ut2_deg": 27.54,
+          "distance_ut2_km": 935.32,
+          "ut2_visible": true,
+          "latitude": -9.0445,
+          "longitude": 124.4726,
+          "altitude_km": 482.89,
+          "isl_distance_km": {
+            "s1": 555.74,
+            "s2": 842.2,
+            "s3": 1160.72,
+            "s4": 933.07,
+            "s5": 1317.53,
+            "s6": 685.91,
+            "s7": 702.92,
+            "s8": 916.3,
+            "s9": 521.97,
+            "s10": 1063.39,
+            "s11": 1156.95,
+            "s12": 441.62,
+            "s13": 1150.87,
+            "s14": 49.85
+          }
+        }
+      ]
+    }
+  }
+}
