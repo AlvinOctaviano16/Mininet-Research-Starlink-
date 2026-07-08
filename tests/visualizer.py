@@ -12,12 +12,17 @@ Menghasilkan 7 gambar terpisah (PNG + PDF per gambar):
   image7 : TCP CWND             (Uplink vs Downlink) — single line plot
 
 Jalankan dari direktori MININET-IMPLEMENTATION/:
-    python3 tests/visualizer.py
+    python3 tests/visualizer.py                 # run terbaru
+    python3 tests/visualizer.py --run-id <id>   # pilih run tertentu
+    python3 tests/visualizer.py --list          # daftar run tersedia
+Output gambar tersimpan di results/<run-id>/images/.
 """
 
 import os
 import re
+import sys
 import json
+import argparse
 import numpy as np
 import pandas as pd
 import matplotlib
@@ -1086,8 +1091,74 @@ def print_summary():
 
 # ══ Main ══════════════════════════════════════════════════════════════════════
 
+def _list_runs(base='results'):
+    """Daftar folder run-id valid di results/ (punya subfolder tcp/), terurut nama."""
+    if not os.path.isdir(base):
+        return []
+    runs = [d for d in os.listdir(base)
+            if os.path.isdir(os.path.join(base, d, 'tcp'))]
+    return sorted(runs)
+
+
+def _resolve_run_dir(run_id, base='results'):
+    """Tentukan folder sumber data. → (run_dir, run_id_label).
+
+    --run-id X  → results/X (error keras jika tak ada, tampilkan yang tersedia).
+    default     → run TERBARU (nama timestamp terurut naik → ambil terakhir).
+    legacy      → jika tak ada folder run-id tapi results/tcp ada, pakai flat.
+    """
+    if run_id:
+        d = os.path.join(base, run_id)
+        if not os.path.isdir(d):
+            avail = _list_runs(base)
+            print(f"[ERROR] run-id '{run_id}' tidak ada di {base}/.", file=sys.stderr)
+            if avail:
+                print("        Run tersedia: " + ", ".join(avail), file=sys.stderr)
+            sys.exit(1)
+        return d, run_id
+    runs = _list_runs(base)
+    if runs:
+        return os.path.join(base, runs[-1]), runs[-1]
+    if os.path.isdir(os.path.join(base, 'tcp')):
+        print("[WARN] Tak ada folder run-id; pakai layout lama results/ (flat).")
+        return base, None
+    print(f"[ERROR] Tak ada data hasil di {base}/. Jalankan test_runner dulu.",
+          file=sys.stderr)
+    sys.exit(1)
+
+
 def main():
-    print('Membuat 7 visualisasi terpisah...\n')
+    global RESULTS_TCP, RESULTS_UDP, RESULTS_TCP_U2U, RESULTS_UDP_U2U, OUTPUT_DIR
+
+    ap = argparse.ArgumentParser(
+        description='Visualizer hasil test_runner — per run-id (§ results-run-id).')
+    ap.add_argument('--run-id', default=None,
+                    help='Folder run yang divisualisasi (results/<run-id>/). '
+                         'Default: run terbaru.')
+    ap.add_argument('--list', action='store_true',
+                    help='Tampilkan daftar run-id tersedia lalu keluar.')
+    args = ap.parse_args()
+
+    if args.list:
+        runs = _list_runs()
+        print('Run tersedia di results/:')
+        for r in runs:
+            print(f'  {r}')
+        if not runs:
+            print('  (belum ada — jalankan test_runner dulu)')
+        return
+
+    # Arahkan SEMUA path baca & tulis ke folder run terpilih.
+    run_dir, run_id = _resolve_run_dir(args.run_id)
+    RESULTS_TCP     = f'{run_dir}/tcp'
+    RESULTS_UDP     = f'{run_dir}/udp'
+    RESULTS_TCP_U2U = f'{run_dir}/tcp_u2u'
+    RESULTS_UDP_U2U = f'{run_dir}/udp_u2u'
+    OUTPUT_DIR      = f'{run_dir}/images'
+
+    print(f'Visualisasi run: {run_id or "(legacy flat results/)"}')
+    print(f'  Sumber data    : {run_dir}/')
+    print(f'  Output PNG/PDF → {OUTPUT_DIR}/\n')
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     make_image5()
@@ -1101,7 +1172,7 @@ def main():
     make_image11()
     make_image12()
 
-    print('\nSemua gambar tersimpan di folder results/')
+    print(f'\nSemua gambar tersimpan di {OUTPUT_DIR}/')
     print_summary()
     print_summary_u2u()
 

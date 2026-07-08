@@ -680,6 +680,24 @@ print('  STARLINK SDN — BASELINE TEST RUNNER')
 print(f'  TCP + UDP | {DURATION}s per arah | UDP UP: {UDP_BITRATE_UP}bps | DOWN: {UDP_BITRATE_DOWN}bps')
 print('═'*62 + '\n')
 
+# ── Isolasi RUN-ID: bungkus semua output dalam results/<run_id>/ ──────────────
+# Supaya run berbeda TIDAK saling menimpa (dulu semua run menulis ke results/tcp
+# dst yang sama). test_runner di-EXEC (bukan script biasa), jadi label opsional
+# diambil dari exec-globals — untuk menandai algoritma:
+#   py exec(open('tests/test_runner.py').read(),
+#           {**globals(), 'net': net, 'run_label': 'algoA'})
+# Tanpa run_label → run_id = timestamp saja.
+run_label = globals().get('run_label', '')
+RUN_ID = datetime.now().strftime('%Y%m%d-%H%M%S') + (f'_{run_label}' if run_label else '')
+RESULTS_BASE    = f'results/{RUN_ID}'
+RESULTS_TCP     = f'{RESULTS_BASE}/tcp'
+RESULTS_UDP     = f'{RESULTS_BASE}/udp'
+RESULTS_TCP_U2U = f'{RESULTS_BASE}/tcp_u2u'
+RESULTS_UDP_U2U = f'{RESULTS_BASE}/udp_u2u'
+print(f'[SETUP] Run ID : {RUN_ID}')
+print(f'[SETUP] Output → {RESULTS_BASE}/')
+# ─────────────────────────────────────────────────────────────────────────────
+
 setup_directories()
 print(f'[SETUP] iperf3 binary : {IPERF3_BIN}')
 
@@ -727,11 +745,12 @@ else:
     print('\n' + '═'*62)
     print('  ✅ SEMUA TEST SELESAI')
     print(f'  Total waktu: {_elapsed}s (~{_elapsed//60}m{_elapsed%60}s)')
+    print(f'  Run ID: {RUN_ID}')
     print(f'  Hasil TCP (UT↔GW)  : {RESULTS_TCP}/')
     print(f'  Hasil UDP (UT↔GW)  : {RESULTS_UDP}/')
     print(f'  Hasil TCP (UT↔UT)  : {RESULTS_TCP_U2U}/')
     print(f'  Hasil UDP (UT↔UT)  : {RESULTS_UDP_U2U}/')
-    print('  Langkah selanjutnya:')
-    print('    python3 tests/visualizer.py')
+    print('  Langkah selanjutnya (visualisasi run ini):')
+    print(f'    python3 tests/visualizer.py --run-id {RUN_ID}')
     print('═'*62 + '\n')
 
