@@ -50,6 +50,7 @@ IPERF3_BIN = _shutil.which('iperf3') or '/usr/bin/iperf3'
 
 # Path relatif dari root MININET-IMPLEMENTATION/ (working dir Mininet)
 CTRL_STATE  = 'controller_state.json'
+MESH_STATE  = 'mesh_ephemeris_dynamic.json'   # sumber timestamp_wita (tick trace)
 RESULTS_TCP = 'results/tcp'
 RESULTS_UDP = 'results/udp'
 RESULTS_TCP_U2U = 'results/tcp_u2u'   # Scenario C: UT1↔UT2 TCP
@@ -132,12 +133,29 @@ def handover_watcher(output_csv, stop_event, shared_t_start=None):
 
     t_start = shared_t_start if shared_t_start else time.time()
 
-    with open(output_csv, 'w', buffering=1) as f:
+    # ── tick_timeline (fitur compare_runs): rekam pemetaan (epoch nyata ↔
+    # timestamp_wita mesh) tiap poll. Dibutuhkan untuk meng-align metrik ke
+    # TRACE TICK saat analisis — bekerja seragam untuk mode live (ts=jam nyata)
+    # MAUPUN replay (ts=jam trace, beda dari jam dinding). Nama diturunkan dari
+    # output_csv (handover_<suffix>.csv → tick_timeline_<suffix>.csv).
+    tick_timeline_csv = output_csv.replace('handover_', 'tick_timeline_')
+
+    with open(output_csv, 'w', buffering=1) as f, \
+         open(tick_timeline_csv, 'w', buffering=1) as tl:
         f.write('timestamp_unix,timestamp_human,elapsed_s,'
                 'prev_ingress,new_ingress,prev_egress,new_egress,'
                 'prev_path,active_path,hop_count\n')
+        tl.write('timestamp_unix,timestamp_wita\n')
 
         while not stop_event.is_set():
+            # Rekam tick_timeline tiap iterasi (mesh update ~1s, poll 0.5s).
+            try:
+                with open(MESH_STATE, 'r') as mf:
+                    _wita = json.load(mf).get('timestamp_wita', '')
+                tl.write(f'{time.time():.3f},{_wita}\n')
+            except Exception:
+                pass   # mesh mungkin sedang ditulis atomik / belum ada
+
             try:
                 with open(CTRL_STATE, 'r') as jf:
                     data = json.load(jf)
@@ -189,7 +207,7 @@ def handover_watcher(output_csv, stop_event, shared_t_start=None):
 
             stop_event.wait(HW_INTERVAL)
 
-    print(f'[WATCHER] Selesai → {output_csv}')
+    print(f'[WATCHER] Selesai → {output_csv} (+ {tick_timeline_csv})')
 
 # ══ Thread: CWND Monitor (khusus TCP) ════════════════════════════════════════
 

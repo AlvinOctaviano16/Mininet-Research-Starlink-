@@ -20,6 +20,25 @@ import json
 import sys
 
 
+def build_ts_index(trace_path):
+    """Bangun index {timestamp_wita: tick} (kemunculan PERTAMA) dari trace JSONL.
+
+    Dipakai compare_runs.py untuk memetakan timestamp_wita (dari tick_timeline
+    yang direkam test_runner) → nomor tick absolut di trace. Karena trace 1
+    snapshot/detik, timestamp_wita unik per tick.
+    """
+    index = {}
+    with open(trace_path) as f:
+        for tick, line in enumerate(f):
+            line = line.strip()
+            if not line:
+                continue
+            ts = json.loads(line)['timestamp_wita']
+            if ts not in index:
+                index[ts] = tick
+    return index
+
+
 def find_start_tick(trace_path, target):
     """→ (start_tick, ts_actual, first, last). Exit keras bila gagal."""
     first = last = match = None
