@@ -54,6 +54,11 @@ BIDIR_STREAMS = [('c2s', 'udp_c2s'), ('s2c', 'udp_s2c')]
 
 METRICS = ['throughput', 'rtt', 'cwnd', 'loss']
 
+# Ambang warning coverage irisan (dikonfirmasi user 9 Jul 2026): irisan suatu
+# unit < 50% dari min(durasi_A, durasi_B) → warning keras (tidak mengubah data,
+# hanya alarm). Menangkap kegagalan kasar (mis. replay kehabisan --num-ticks).
+COVERAGE_WARN_PCT = 50.0
+
 
 # ── util baca file ───────────────────────────────────────────────────────────
 
@@ -179,12 +184,14 @@ def _cwnd_by_tick(csv_path, e2t):
 
 
 def extract_run(run_dir, ts_index):
-    """→ (units_metrics, tickstart_info).
+    """→ (units_metrics, tickstart_info, tickend_info).
     units_metrics: {unit_name: {metric: {tick: value}}}.
-    tickstart_info: {unit_name: tick_start} untuk manifest.
+    tickstart_info: {unit_name: tick_start} (baris timeline PERTAMA).
+    tickend_info:   {unit_name: tick_end}   (baris timeline TERAKHIR).
     """
     units = {}
     tickstarts = {}
+    tickends = {}
 
     def _register(unit_name, d, suffix, proto, has_cwnd, thr_json, srv_json):
         t_start = _read_float(os.path.join(d, f't_start_{suffix}.txt'))
@@ -209,8 +216,9 @@ def extract_run(run_dir, ts_index):
                 m['loss'] = loss
         if m:
             units[unit_name] = m
-            # tick_start = tick pada baris timeline pertama
+            # tick_start/end = tick pada baris timeline pertama & terakhir
             tickstarts[unit_name] = ts_index.get(timeline[0][1])
+            tickends[unit_name] = ts_index.get(timeline[-1][1])
 
     # unit standar
     for scen, suffix, proto, has_cwnd in STD_UNITS:
@@ -234,44 +242,113 @@ def extract_run(run_dir, ts_index):
             if m:
                 units[f'udp_u2u_{tag}'] = m
                 tickstarts[f'udp_u2u_{tag}'] = ts_index.get(timeline[0][1])
+                tickends[f'udp_u2u_{tag}'] = ts_index.get(timeline[-1][1])
         # rtt bidir (ping tunggal untuk sesi video call)
         rtt = _ping_rtt_by_tick(os.path.join(d, 'ping_bidir.log'), e2t)
         if rtt:
             units['udp_u2u_bidir'] = {'rtt': rtt}
             tickstarts['udp_u2u_bidir'] = ts_index.get(timeline[0][1])
+            tickends['udp_u2u_bidir'] = ts_index.get(timeline[-1][1])
 
-    return units, tickstarts
+    return units, tickstarts, tickends
 
 
 # ── penulisan output ───────────────────────────────────────────────────────────
 
-def _write_aligned_csv(path, metric, units_a, units_b):
-    """Satu CSV per metrik: tick, <unit>__A, <unit>__B untuk unit yang punya metrik ini."""
-    unit_names = sorted({u for u in units_a if metric in units_a[u]} |
-                        {u for u in units_b if metric in units_b[u]})
+def compute_overlaps(units_a, ts_a, te_a, units_b, ts_b, te_b,
+                     warn_pct=COVERAGE_WARN_PCT):
+    """Hitung irisan tick PER UNIT (independen antar unit). → {unit: info}.
+
+    Tiap unit pakai tick_start/tick_end MILIKNYA sendiri (dari tick_timeline
+    unit itu) — bukan satu offset global per sesi. Jadi drift overhead yang
+    berbeda antar skenario (TCP vs UDP vs U2U) ditangani per-unit dengan benar.
+    """
+    out = {}
+    for u in sorted(set(units_a) | set(units_b)):
+        sa, ea = ts_a.get(u), te_a.get(u)
+        sb, eb = ts_b.get(u), te_b.get(u)
+        ra = [sa, ea] if (u in units_a and sa is not None and ea is not None) else None
+        rb = [sb, eb] if (u in units_b and sb is not None and eb is not None) else None
+        info = {'tick_range_a': ra, 'tick_range_b': rb, 'intersection': None,
+                'n_ticks_both': 0, 'n_ticks_only_a': 0, 'n_ticks_only_b': 0,
+                'coverage_pct': 0.0, 'warning': None}
+        if ra is None or rb is None:
+            if ra is None and rb is None:
+                info['warning'] = 'tak ada tick range di A maupun B'
+            elif ra is None:
+                info['warning'] = 'unit hanya ada di run B — tak ada overlap'
+            else:
+                info['warning'] = 'unit hanya ada di run A — tak ada overlap'
+            out[u] = info
+            continue
+        lo, hi = max(ra[0], rb[0]), min(ra[1], rb[1])
+        dur_a, dur_b = ra[1] - ra[0] + 1, rb[1] - rb[0] + 1
+        if lo <= hi:
+            n_both = hi - lo + 1
+            cov = n_both / max(min(dur_a, dur_b), 1) * 100.0
+            info.update({'intersection': [lo, hi], 'n_ticks_both': n_both,
+                         'n_ticks_only_a': dur_a - n_both,
+                         'n_ticks_only_b': dur_b - n_both,
+                         'coverage_pct': round(cov, 1)})
+            if cov < warn_pct:
+                info['warning'] = (f'coverage {cov:.1f}% < {warn_pct:.0f}% — '
+                                   f'irisan kecil, PERIKSA (mis. replay kehabisan tick)')
+        else:
+            info.update({'n_ticks_only_a': dur_a, 'n_ticks_only_b': dur_b,
+                         'warning': 'TIDAK ADA overlap — unit dikeluarkan dari aligned CSV'})
+        out[u] = info
+    return out
+
+
+def _units_with_metric(metric, units_a, units_b):
+    return sorted({u for u in units_a if metric in units_a[u]} |
+                  {u for u in units_b if metric in units_b[u]})
+
+
+def _write_csv(path, metric, units_a, units_b, unit_names, tick_filter):
+    """Tulis CSV: tick, <unit>__A, <unit>__B. tick_filter(unit, tick)->bool
+    diterapkan PER SEL (bukan hanya per-baris) — supaya data unit lain yang di
+    LUAR window unit ini tidak bocor ke baris tick milik unit lain."""
     if not unit_names:
         return None
-    # kumpulkan seluruh tick
     ticks = set()
     for u in unit_names:
-        ticks |= set(units_a.get(u, {}).get(metric, {}))
-        ticks |= set(units_b.get(u, {}).get(metric, {}))
-    ticks = sorted(ticks)
-
+        for src in (units_a, units_b):
+            for tk in src.get(u, {}).get(metric, {}):
+                if tick_filter(u, tk):
+                    ticks.add(tk)
     header = ['tick']
     for u in unit_names:
         header += [f'{u}__A', f'{u}__B']
     with open(path, 'w', newline='') as f:
         w = csv.writer(f)
         w.writerow(header)
-        for tk in ticks:
+        for tk in sorted(ticks):
             row = [tk]
             for u in unit_names:
-                va = units_a.get(u, {}).get(metric, {}).get(tk, '')
-                vb = units_b.get(u, {}).get(metric, {}).get(tk, '')
-                row += [va, vb]
+                if tick_filter(u, tk):
+                    row += [units_a.get(u, {}).get(metric, {}).get(tk, ''),
+                            units_b.get(u, {}).get(metric, {}).get(tk, '')]
+                else:
+                    row += ['', '']          # tick di luar window unit ini
             w.writerow(row)
     return unit_names
+
+
+def _write_intersect_csv(path, metric, units_a, units_b, overlaps):
+    """CSV RESMI: HANYA unit dgn irisan valid, HANYA tick di dalam irisan unit itu."""
+    unit_names = [u for u in _units_with_metric(metric, units_a, units_b)
+                  if overlaps.get(u, {}).get('intersection')]
+    def _in_overlap(u, tk):
+        lo, hi = overlaps[u]['intersection']
+        return lo <= tk <= hi
+    return _write_csv(path, metric, units_a, units_b, unit_names, _in_overlap)
+
+
+def _write_union_csv(path, metric, units_a, units_b):
+    """CSV DIAGNOSTIK (union): semua unit + semua tick (perilaku lama)."""
+    unit_names = _units_with_metric(metric, units_a, units_b)
+    return _write_csv(path, metric, units_a, units_b, unit_names, lambda u, tk: True)
 
 
 def _make_symlink(link_path, target_rel):
@@ -318,13 +395,26 @@ def main():
     ts_index = find_tick.build_ts_index(args.trace)
     print(f'[COMPARE] Trace ticks: {len(ts_index)}')
 
-    units_a, tick_a = extract_run(dir_a, ts_index)
-    units_b, tick_b = extract_run(dir_b, ts_index)
+    units_a, ts_a, te_a = extract_run(dir_a, ts_index)
+    units_b, ts_b, te_b = extract_run(dir_b, ts_index)
     print(f'[COMPARE] Unit A: {sorted(units_a)}')
     print(f'[COMPARE] Unit B: {sorted(units_b)}')
     if not units_a or not units_b:
         print('[WARN] Salah satu run tidak punya unit teralign — cek tick_timeline_*.csv '
               'ada & trace benar.', file=sys.stderr)
+
+    # ── Irisan (intersect) tick PER UNIT + laporan overlap ──
+    overlaps = compute_overlaps(units_a, ts_a, te_a, units_b, ts_b, te_b)
+    print('[COMPARE] ── Overlap per unit (irisan A∩B) ──')
+    for u in sorted(overlaps):
+        ov = overlaps[u]
+        if ov['intersection']:
+            lo, hi = ov['intersection']
+            msg = f'irisan [{lo},{hi}] = {ov["n_ticks_both"]} tick ({ov["coverage_pct"]}%)'
+        else:
+            msg = 'TIDAK ADA irisan'
+        flag = f'  ⚠ {ov["warning"]}' if ov['warning'] else ''
+        print(f'[COMPARE]   {u:20s} {msg}{flag}')
 
     out_dir = os.path.join(base, f'compare_{args.run_a}_vs_{args.run_b}')
     aligned_dir = os.path.join(out_dir, 'aligned')
@@ -332,11 +422,19 @@ def main():
 
     metrics_units = {}
     for metric in METRICS:
-        path = os.path.join(aligned_dir, f'{metric}_aligned.csv')
-        used = _write_aligned_csv(path, metric, units_a, units_b)
+        # RESMI: irisan (dipangkas per unit ke [max(start),min(end)]).
+        # DIAGNOSTIK: union (semua tick, selalu ditulis — dikonfirmasi user).
+        ip = os.path.join(aligned_dir, f'{metric}_aligned.csv')
+        up = os.path.join(aligned_dir, f'{metric}_full_union.csv')
+        used = _write_intersect_csv(ip, metric, units_a, units_b, overlaps)
+        _write_union_csv(up, metric, units_a, units_b)
         if used:
             metrics_units[metric] = used
-            print(f'[COMPARE] {metric:11s} → {path}  (unit: {", ".join(used)})')
+            print(f'[COMPARE] {metric:11s} → {os.path.basename(ip)} (irisan; '
+                  f'unit: {", ".join(used)}) + {os.path.basename(up)} (union)')
+        else:
+            print(f'[COMPARE] {metric:11s} → tak ada unit ber-irisan valid; '
+                  f'lihat {os.path.basename(up)} (union) untuk diagnostik')
 
     # symlink read-only ke data mentah kedua run (tanpa copy)
     _make_symlink(os.path.join(out_dir, 'run_A'), os.path.join('..', args.run_a))
@@ -349,12 +447,16 @@ def main():
                   f'       python3 tests/visualizer.py --run-id {args.run_a if tag=="A" else args.run_b}')
 
     manifest = {
-        'schema': 'compare_v1',
+        'schema': 'compare_v2',
         'created_at': datetime.now(WITA_TZ).isoformat(timespec='seconds'),
         'trace': args.trace,
         'trace_ticks': len(ts_index),
-        'run_a': {'run_id': args.run_a, 'label': label_a, 'tick_start': tick_a},
-        'run_b': {'run_id': args.run_b, 'label': label_b, 'tick_start': tick_b},
+        'coverage_warn_pct': COVERAGE_WARN_PCT,
+        'run_a': {'run_id': args.run_a, 'label': label_a,
+                  'tick_start': ts_a, 'tick_end': te_a},
+        'run_b': {'run_id': args.run_b, 'label': label_b,
+                  'tick_start': ts_b, 'tick_end': te_b},
+        'overlap': overlaps,
         'metrics_units': metrics_units,
     }
     with open(os.path.join(out_dir, 'manifest.json'), 'w') as f:
