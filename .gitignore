@@ -24,6 +24,8 @@ Thumbs.db
 *.json
 
 CLAUDE.md
+TASK_compare_intersect.md
+TASK_infra_replay.md
 
 gp.php
 
