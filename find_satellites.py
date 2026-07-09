@@ -176,6 +176,7 @@ def run_live_tracker(record_path=None, duration=None):
 
     try:
         while True:
+            loop_start = time.time()   # ← compensated sleep (§15): ukur durasi iterasi
             # ── Masalah 3: Re-download TLE jika sudah lewat 2 jam ────
             if time.time() - last_tle_download > TLE_REFRESH_SEC:
                 print("\n[TLE] 2 jam berlalu — memuat ulang TLE terbaru...")
@@ -205,20 +206,27 @@ def run_live_tracker(record_path=None, duration=None):
             # Satelit relevan jika terlihat ≥25° dari MINIMAL satu UT.
             # Sebelumnya hanya cek UT1 (Makassar) → bias, satelit yang bagus
             # untuk UT2 (Pare-Pare) tapi rendah dari UT1 terbuang.
+            # ── Tier 1 (profiling §15): posisi pengamat di-HOIST keluar loop.
+            # Sama untuk semua satelit di tick ini (skyfield_t tetap) → cukup
+            # dihitung sekali, bukan 10.700×. Tanpa SGP4 (murah).
+            makassar_at_t = makassar.at(skyfield_t)
+            parepare_at_t = parepare.at(skyfield_t)
             for sat in satellites:
                 if 'STARLINK' not in sat.name:
                     continue
 
-                diff_user = sat - makassar
-                alt_u, _, dist_user = diff_user.at(skyfield_t).altaz()
-
-                diff_ut2 = sat - parepare
-                alt_ut2_scan, _, dist_ut2_scan = diff_ut2.at(skyfield_t).altaz()
+                # ── Tier 1: propagasi SGP4 SEKALI per satelit, lalu turunkan
+                # UT1/UT2/subpoint dari geosentrik yang sama (dulu 2-3× SGP4).
+                # Byte-identik dgn idiom lama (t tetap → geo identik); terbukti
+                # |Δelev|=|Δdist|=0.00e+00 saat validasi.
+                geo = sat.at(skyfield_t)
+                alt_u, _, dist_user = (geo - makassar_at_t).altaz()
+                alt_ut2_scan, _, dist_ut2_scan = (geo - parepare_at_t).altaz()
 
                 # Visible jika elevasi ≥25° dari UT1 ATAU UT2
                 if alt_u.degrees >= 25.0 or alt_ut2_scan.degrees >= 25.0:
                     # ── Validasi altitude orbital (tolak DTC/deorbit/basi) ─
-                    subpoint = sat.at(skyfield_t).subpoint()
+                    subpoint = geo.subpoint()   # reuse geo (dulu sat.at(t) lagi)
                     alt_km   = subpoint.elevation.km
 
                     if not (MIN_ALTITUDE_KM <= alt_km <= MAX_ALTITUDE_KM):
@@ -394,7 +402,15 @@ def run_live_tracker(record_path=None, duration=None):
                 break
             # ────────────────────────────────────────────────────
 
-            time.sleep(1)
+            # ── Compensated sleep: target ~1.0 s per tick ───────
+            # time.sleep(1) LAMA selalu menambah 1 s DI ATAS waktu
+            # komputasi (scan Skyfield ~1.2-2 s) → tick live jadi 2-3 s,
+            # tak sinkron dgn replay (presisi 1.0 s) → drift saat compare
+            # (§15). Ukur durasi iterasi, tidur hanya SISA-nya sampai genap
+            # 1.0 s. Bila komputasi > 1.0 s → sleep 0 (tick apa adanya, tak
+            # "mengejar"/burst — hindari akumulasi drift & beban CPU spike).
+            elapsed = time.time() - loop_start
+            time.sleep(max(0.0, 1.0 - elapsed))
 
     except KeyboardInterrupt:
         print("\nPelacakan dihentikan.")
