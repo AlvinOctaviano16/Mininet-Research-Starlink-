@@ -24,7 +24,7 @@
     viewer.cesiumWidget.creditContainer.style.display = 'none';
 
     // ── Ground Positions ─────────────────────────────────────────
-    const userLat    = -5.233164,  userLon    = 119.502933;
+    const userLat    = -5.548,     userLon    = 120.196;      // UT1 Bulukumba (relokasi dari Makassar)
     const gatewayLat = -5.172707,  gatewayLon = 119.433159;
     // UT2 Pare-Pare (~130km utara Makassar)
     const user2Lat   = -4.013778,  user2Lon   = 119.622667;

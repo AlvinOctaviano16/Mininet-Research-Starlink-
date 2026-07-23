@@ -73,7 +73,7 @@ def _write_trace_manifest(record_path, recorded_start, recorded_end,
         "tle_source": "CelesTrak starlink group",
         "tle_fetched_at": tle_fetched_at,   # null jika pakai cache saat startup
         "ground": {
-            "ut1": [-5.233164, 119.502933],
+            "ut1": [-5.548, 120.196],
             "ut2": [-4.013778, 119.622667],
             "gw":  [-5.172707, 119.433159],
         },
@@ -126,8 +126,10 @@ def run_live_tracker(record_path=None, duration=None):
         return
     # ─────────────────────────────────────────────────────────────
 
-    # Lokasi User Terminal & Gateway (Makassar)
-    makassar    = wgs84.latlon(-5.233164,  119.502933)
+    # Lokasi User Terminal & Gateway (UT1 Bulukumba, UT2 Pare-Pare, GW Makassar)
+    # UT1 direlokasi dari Makassar (co-located GW → bent-pipe) ke Bulukumba
+    # (~94km tenggara GW) agar mengeksekusi ISL multi-hop (diskusi 12 Jul).
+    bulukumba   = wgs84.latlon(-5.548,     120.196)
     parepare    = wgs84.latlon(-4.013778, 119.622667)
     gateway_loc = wgs84.latlon(-5.172707,  119.433159)
 
@@ -204,12 +206,12 @@ def run_live_tracker(record_path=None, duration=None):
             # 1. Pindai seluruh satelit dan hitung metrik (Elevasi & Jarak)
             # ── Masalah 1 FIX: Filter OR (UT1 ATAU UT2) ──────────────────
             # Satelit relevan jika terlihat ≥25° dari MINIMAL satu UT.
-            # Sebelumnya hanya cek UT1 (Makassar) → bias, satelit yang bagus
+            # Sebelumnya hanya cek UT1 (Bulukumba) → bias, satelit yang bagus
             # untuk UT2 (Pare-Pare) tapi rendah dari UT1 terbuang.
             # ── Tier 1 (profiling §15): posisi pengamat di-HOIST keluar loop.
             # Sama untuk semua satelit di tick ini (skyfield_t tetap) → cukup
             # dihitung sekali, bukan 10.700×. Tanpa SGP4 (murah).
-            makassar_at_t = makassar.at(skyfield_t)
+            bulukumba_at_t = bulukumba.at(skyfield_t)
             parepare_at_t = parepare.at(skyfield_t)
             for sat in satellites:
                 if 'STARLINK' not in sat.name:
@@ -220,7 +222,7 @@ def run_live_tracker(record_path=None, duration=None):
                 # Byte-identik dgn idiom lama (t tetap → geo identik); terbukti
                 # |Δelev|=|Δdist|=0.00e+00 saat validasi.
                 geo = sat.at(skyfield_t)
-                alt_u, _, dist_user = (geo - makassar_at_t).altaz()
+                alt_u, _, dist_user = (geo - bulukumba_at_t).altaz()
                 alt_ut2_scan, _, dist_ut2_scan = (geo - parepare_at_t).altaz()
 
                 # Visible jika elevasi ≥25° dari UT1 ATAU UT2
@@ -356,8 +358,8 @@ def run_live_tracker(record_path=None, duration=None):
                     "name": sat.name,
                     "trajectory": [{
                         "time_offset_sec":   0,
-                        "elevation_deg":     round(item['elevation'], 2),   # dari UT1 (Makassar)
-                        "distance_user_km":  round(item['dist_user'], 2),   # dari UT1 (Makassar)
+                        "elevation_deg":     round(item['elevation'], 2),   # dari UT1 (Bulukumba)
+                        "distance_user_km":  round(item['dist_user'], 2),   # dari UT1 (Bulukumba)
                         "distance_gw_km":    round(dist_gw.km, 2),
                         # ── UT2 FIX: Field untuk UT2 (Pare-Pare) ─────────
                         "elevation_ut2_deg":  round(alt_ut2.degrees, 2),

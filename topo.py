@@ -8,7 +8,7 @@ from mininet.log import setLogLevel, info
 
 class StarlinkTopo(Topo):
     def build(self):
-        # ── User Terminal 1 (Makassar) ──────────────────────────
+        # ── User Terminal 1 (Bulukumba) ─────────────────────────
         user1 = self.addHost('user',  ip='10.0.0.1/24',   mac='00:00:00:00:00:01')
 
         # ── User Terminal 2 (Pare-Pare) — BARU ──────────────────
@@ -25,7 +25,7 @@ class StarlinkTopo(Topo):
             )
 
         # ── Switch Antena (digeser ke s16/s17/s18 karena satelit kini s1-s15) ─
-        s_ut1 = self.addSwitch('s16', protocols='OpenFlow13', failMode='secure')  # UT1 Makassar
+        s_ut1 = self.addSwitch('s16', protocols='OpenFlow13', failMode='secure')  # UT1 Bulukumba
         s_gw  = self.addSwitch('s17', protocols='OpenFlow13', failMode='secure')  # Gateway
         s_ut2 = self.addSwitch('s18', protocols='OpenFlow13', failMode='secure')  # UT2 Pare-Pare
 
@@ -36,7 +36,7 @@ class StarlinkTopo(Topo):
 
         # ── Koneksi Antena ke 15 Satelit ────────────────────────
         # Port satelit (TETAP sama, antena selalu 3 port pertama):
-        #   eth1 → s16 (UT1 Makassar)
+        #   eth1 → s16 (UT1 Bulukumba)
         #   eth2 → s17 (Gateway)
         #   eth3 → s18 (UT2 Pare-Pare)
         #   eth4-eth18 → ISL ke 14 satelit lain (formula target+3)
@@ -70,7 +70,7 @@ def run():
     )
     net.start()
     info('* Starlink Topology Started *\n')
-    info('* User Terminal 1 : user  (10.0.0.1)   Makassar  *\n')
+    info('* User Terminal 1 : user  (10.0.0.1)   Bulukumba *\n')
     info('* User Terminal 2 : user2 (10.0.0.2)   Pare-Pare *\n')
     info('* Ground Station  : gateway (10.0.0.254) Makassar *\n')
     info('* Satellites      : s1 - s15 (15 OVS Switches - Full Mesh) *\n')

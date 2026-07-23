@@ -4,7 +4,7 @@ function updateHtmlLabels(sats) {
 
         // Update ground labels (User & Gateway)
         const groundEntries = [
-            { id: 'user_terminal',   text: 'UT1 · Makassar',  cls: 'user',    pos: userPos,    offsetY: 16 },
+            { id: 'user_terminal',   text: 'UT1 · Bulukumba', cls: 'user',    pos: userPos,    offsetY: 16 },
             { id: 'gateway',         text: 'Gateway',         cls: 'gateway', pos: gatewayPos, offsetY: 16 },
             { id: 'user_terminal_2', text: 'UT2 · Pare-Pare', cls: 'user2',   pos: user2Pos,   offsetY: 16 }
         ];
