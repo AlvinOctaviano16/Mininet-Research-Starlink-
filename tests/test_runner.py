@@ -103,6 +103,67 @@ def cleanup(user, gateway):
         node.cmd('pkill -9 -f ping 2>/dev/null')
     time.sleep(1)
 
+
+def prime_connectivity(pairs, retries=15, wait=1.0):
+    """Warm-up ARP + pemasangan flow SEBELUM test PERTAMA (12 Jul, fix TCP-uplink-kosong).
+
+    MASALAH: test pertama (TCP uplink) bisa gagal 'No route to host' saat rute awal
+    UT1 (Bulukumba, multi-hop) masih 6-7 hop & belum konvergen — ARP di-drop
+    anti-leak (§6) sebelum flow di seluruh hop terpasang → iperf3 connect() gagal →
+    0 interval → metrik kosong. Bent-pipe Makassar lama tak pernah kena ini.
+
+    SOLUSI: ping ringan tiap pasangan yang dipakai test, retry sampai reachable.
+    Ini (a) memicu pemasangan flow rute nyata & (b) mengisi cache ARP, sekaligus
+    memberi waktu warm-up. Fail-open: bila tetap gagal, test tetap lanjut (tapi
+    diperingatkan — health-check env-2 akan menandai run gagal)."""
+    print('[WARMUP] Prime ARP + flow sebelum test pertama...')
+    all_ok = True
+    for src, dst_ip, label in pairs:
+        ok = False
+        attempt = 0
+        for attempt in range(1, retries + 1):
+            out = src.cmd(f'ping -c 1 -W 1 {dst_ip} 2>/dev/null')
+            if '1 received' in out:
+                ok = True
+                break
+            time.sleep(wait)
+        all_ok = all_ok and ok
+        print(f'[WARMUP]   {label:10s} → {dst_ip}: '
+              f'{"OK" if ok else "GAGAL"} ({attempt}× percobaan)')
+    if not all_ok:
+        print('[WARMUP] ⚠ sebagian pasangan belum reachable — test tetap lanjut '
+              '(cek health-check pasca-run).')
+    return all_ok
+
+
+def wait_for_tick_boundary(timeout=3.0):
+    """Sinkronkan start test ke BATAS tick mesh (§15.9 — fase seragam antar run).
+
+    Tunggu timestamp_wita di MESH_STATE BERGANTI, lalu return — t_start yang
+    diambil TEPAT sesudahnya jatuh di awal jendela tick (fase ≈ 1.0 di semua
+    run → bucket tick pertama utuh, sub-tick offset antar run ≈ 0).
+    Poll 20 ms → presisi batas ~±20 ms (vs jendela tick 1000 ms).
+    Timeout (mesh beku/radar mati) → return False, test LANJUT tanpa sync
+    (perilaku lama; jangan memblokir test hanya karena sinkronisasi gagal)."""
+    try:
+        with open(MESH_STATE) as f:
+            ts0 = json.load(f).get('timestamp_wita')
+    except Exception:
+        print('[SYNC] mesh tidak terbaca — lanjut tanpa sinkronisasi tick')
+        return False
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        time.sleep(0.02)
+        try:
+            with open(MESH_STATE) as f:
+                if json.load(f).get('timestamp_wita') != ts0:
+                    print('[SYNC] batas tick terdeteksi — test mulai di awal jendela tick')
+                    return True
+        except Exception:
+            pass   # file sedang ditulis atomik — coba lagi
+    print(f'[SYNC] timeout {timeout}s (mesh tidak berganti) — lanjut tanpa sinkronisasi')
+    return False
+
 # ══ Thread: Handover Watcher ══════════════════════════════════════════════════
 
 def handover_watcher(output_csv, stop_event, shared_t_start=None):
@@ -409,6 +470,7 @@ def run_one_direction(client, server, server_ip, client_ip,
     #
     # SOLUSI: Satu t_start yang di-share ke semua thread.
     # Semua elapsed_s dihitung dari titik yang sama.
+    wait_for_tick_boundary()          # §15.9: start tepat di awal jendela tick
     shared_t_start = time.time()
     print(f'[DEBUG] shared_t_start = {shared_t_start:.6f}')
     # ── QV2 FIX: Simpan t_start ke file agar visualizer bisa baca ──
@@ -503,6 +565,7 @@ def run_udp_bidir(client, server, server_ip, results_dir, duration, bitrate):
 
     # ── Monitor threads ──────────────────────────────────────────
     stop_event = threading.Event()
+    wait_for_tick_boundary()          # §15.9: start tepat di awal jendela tick
     shared_t_start = time.time()
     print(f'[DEBUG] shared_t_start = {shared_t_start:.6f}')
     with open(f'{results_dir}/t_start_bidir.txt', 'w') as f:
@@ -742,6 +805,16 @@ else:
 
     cleanup(_user, _gateway)
     _user2.cmd('pkill -9 -f iperf3 2>/dev/null')
+
+    # ── Warm-up: prime ARP + flow untuk SEMUA pasangan test ──────
+    # Cegah TCP-uplink-kosong ('No route to host') saat rute awal UT1 Bulukumba
+    # multi-hop belum konvergen. Meliputi pasangan uplink/downlink (UT↔GW) & u2u.
+    prime_connectivity([
+        (_user,    GW_IP,    'UT1→GW'),
+        (_gateway, USER_IP,  'GW→UT1'),
+        (_user,    USER2_IP, 'UT1→UT2'),
+        (_user2,   USER_IP,  'UT2→UT1'),
+    ])
 
     _t_total_start = time.time()
 
