@@ -10,6 +10,23 @@ import sys
 import time
 
 SLOT_STATE_FILE = "slot_assignment_state.json"
+SESSION_FILE    = "radar_session.json"   # token sesi radar (§15.10)
+
+
+def _write_session_marker(mode):
+    """Tulis token sesi baru ke radar_session.json TIAP find_satellites START.
+
+    Controller membaca file ini; token berubah → controller reset state routing
+    in-memory (§15.10) → tiap run mulai bersih tanpa carry-over dari run lalu.
+    File TERPISAH dari mesh → skema trace TIDAK berubah (determinisme aman).
+    Atomic (tmp + os.replace)."""
+    marker = {"session_id": time.time(), "mode": mode, "pid": os.getpid()}
+    tmp = SESSION_FILE + ".tmp"
+    with open(tmp, 'w') as f:
+        json.dump(marker, f)
+    os.replace(tmp, SESSION_FILE)
+    print(f"   [SESSION] Token sesi baru ({mode}) → {SESSION_FILE} "
+          f"(id={marker['session_id']:.3f})")
 
 # WITA (UTC+8) untuk timestamp ISO8601 lengkap (tanggal+timezone) di trace
 # manifest — menambal kelemahan timestamp_wita snapshot yang hanya HH:MM:SS
@@ -154,17 +171,30 @@ def run_live_tracker(record_path=None, duration=None):
     print("Tekan Ctrl+C untuk menghentikan program.\n")
     print("-" * 55)
 
+    # ── Sesi radar baru (§15.10): tandai START agar controller reset state ──
+    _write_session_marker('record' if record_path else 'live')
+
     slot_assignment = {}
-    try:
-        with open(SLOT_STATE_FILE, 'r') as f:
-            saved = json.load(f)
-        if isinstance(saved, dict):
-            slot_assignment = saved
-            print(f"   [SLOT] State lama di-restore: {len(saved)} slot dari {SLOT_STATE_FILE}")
-            for s_id, name in sorted(saved.items()):
-                print(f"          {s_id} ← {name}")
-    except (FileNotFoundError, json.JSONDecodeError):
-        print(f"   [SLOT] Tidak ada state lama — mulai dari kosong")
+    # RECORD = eksperimen baru → slot FRESH (jangan lanjutkan sesi lama; trace
+    # mulai bersih). Live tanpa record TETAP restore (ketahanan restart mid-sesi,
+    # §5 QF1). Reset via hapus file lama agar tick 0 tak lanjut penugasan basi.
+    if record_path is not None:
+        try:
+            os.remove(SLOT_STATE_FILE)
+        except FileNotFoundError:
+            pass
+        print(f"   [SLOT] Mode record → slot FRESH (state lama diabaikan, §15.10)")
+    else:
+        try:
+            with open(SLOT_STATE_FILE, 'r') as f:
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                slot_assignment = saved
+                print(f"   [SLOT] State lama di-restore: {len(saved)} slot dari {SLOT_STATE_FILE}")
+                for s_id, name in sorted(saved.items()):
+                    print(f"          {s_id} ← {name}")
+        except (FileNotFoundError, json.JSONDecodeError):
+            print(f"   [SLOT] Tidak ada state lama — mulai dari kosong")
     # ─────────────────────────────────────────────────────────────
 
     # --- KONFIGURASI PREEMPTION / HYSTERESIS ---
@@ -442,6 +472,10 @@ def run_replay(trace_path, start_tick=0, num_ticks=None, speed=1.0):
         print(f"[REPLAY] ERROR: trace tidak ditemukan: {trace_path}",
               file=sys.stderr)
         sys.exit(1)
+
+    # Sesi radar baru (§15.10): tiap replay START → controller reset state,
+    # jadi run A vs run B (replay-vs-replay) mulai dgn controller bersih.
+    _write_session_marker('replay')
 
     manifest_path = _trace_manifest_path(trace_path)
     if not os.path.exists(manifest_path):

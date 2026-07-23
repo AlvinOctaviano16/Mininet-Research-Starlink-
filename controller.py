@@ -39,6 +39,8 @@ class StarlinkController(app_manager.RyuApp):
         # DeadPort
         self.dead_ports = set()
         self.force_handover = False
+        # Token sesi radar terakhir (§15.10): berubah → reset state routing
+        self._last_session = None
 
         # ─── CHANGE ①+⑤: State aktif untuk make-before-break handover ───────
         self.active_ingress = None
@@ -342,6 +344,36 @@ class StarlinkController(app_manager.RyuApp):
             json.dump(state, f, indent=2)
         os.replace(tmp, "controller_state.json")
 
+    def _read_session_marker(self):
+        """Token sesi radar (radar_session.json). None bila tak ada/rusak.
+        Berubah tiap find_satellites START → sinyal reset state (§15.10)."""
+        try:
+            with open("radar_session.json") as f:
+                return json.load(f).get("session_id")
+        except (OSError, json.JSONDecodeError, ValueError):
+            return None
+
+    def _reset_routing_state(self):
+        """Reset pointer routing IN-MEMORY ke kondisi __init__ (§15.10).
+
+        HANYA state in-memory (active_*/transient) + force_handover=True.
+        TIDAK menyentuh flow OpenFlow / TC / anti-bocor — tick berikutnya
+        memasang ulang lewat make-before-break normal, persis seperti controller
+        yang baru start. Dipicu saat sesi radar baru (find_satellites restart)."""
+        self.active_ingress = None
+        self.active_egress  = None
+        self.active_path    = []
+        self.active_ingress_name = None
+        self.active_egress_name  = None
+        self.active_ingress_ut2      = None
+        self.active_ingress_ut2_name = None
+        self.active_egress_ut2       = None
+        self.active_egress_ut2_name  = None
+        self.active_path_ut2         = []
+        self.handover_transient_until = 0.0
+        self.handover_transient_type  = None
+        self.force_handover = True
+
     def _simulation_loop(self):
         """Jantung dari Dynamic Routing dengan Make-Before-Break handover."""
         hub.sleep(5)
@@ -353,6 +385,18 @@ class StarlinkController(app_manager.RyuApp):
         tick = 0
 
         while True:
+            # ── Reset state saat SESI RADAR BARU (find_satellites restart, §15.10) ──
+            # Dicek SEBELUM skip-idle agar reset terjadi walau mesh masih stale
+            # (find_satellites baru start, mesh belum ditulis). Reset in-memory
+            # saja; tick nyata berikutnya memasang ulang flow via make-before-break.
+            sess = self._read_session_marker()
+            if sess is not None and sess != self._last_session:
+                if self._last_session is not None:
+                    self.logger.info(f"🔄 [SESSION] Radar restart (id={sess:.3f}) — "
+                                     f"reset state routing in-memory")
+                    self._reset_routing_state()
+                self._last_session = sess
+            # ────────────────────────────────────────────────────────────────────
             # 1. Cek apakah file ada dan sudah diperbarui
             try:
                 current_mod_time = os.path.getmtime('mesh_ephemeris_dynamic.json')
