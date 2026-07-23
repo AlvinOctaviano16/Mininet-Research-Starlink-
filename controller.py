@@ -72,10 +72,27 @@ class StarlinkController(app_manager.RyuApp):
         self.handover_transient_type  = None
 
         # ─── CHANGE ⑥: Parameter Model Kualitas Link ─────────────────────────
+        # Base loss link (%). Model: base × 1/sin(elevasi), cap 15% (§15.11).
+        # DASAR ILMIAH konfigurasi angka ini: BELUM di-grounding (TODO §15.11).
         self.BASE_LOSS_UPLINK    = 0.20
         self.BASE_LOSS_DOWNLINK  = 0.08
         self.BASE_LOSS_GW        = 0.005
         self.TRANSIENT_LOSS_ADD  = 6.0
+
+        # ── Flag diagnostik NOISE_FREE (§15.11) ──────────────────────────────
+        # netem `loss` = drop ACAK (PRNG kernel, tak di-seed) → sumber non-
+        # determinisme utama antar-run. NOISE_FREE=1 → nol-kan semua base+
+        # transient loss untuk mengukur noise floor tanpa loss acak. HANYA
+        # diagnostik — realisme fisik (loss elevasi-dependen) HILANG saat aktif.
+        if os.environ.get('NOISE_FREE', '').lower() in ('1', 'true', 'yes', 'on'):
+            self.BASE_LOSS_UPLINK   = 0.0
+            self.BASE_LOSS_DOWNLINK = 0.0
+            self.BASE_LOSS_GW       = 0.0
+            self.TRANSIENT_LOSS_ADD = 0.0
+            self.logger.warning(
+                "⚠⚠⚠ [NOISE_FREE] SEMUA base+transient loss = 0 (diagnostik "
+                "§15.11). delay & bw TETAP. Hasil TIDAK realistis — JANGAN "
+                "dipakai sebagai klaim performa algoritma resmi. ⚠⚠⚠")
 
         # FIX ①: Durasi transient 3.0s
         self.TRANSIENT_DURATION  = 3.0

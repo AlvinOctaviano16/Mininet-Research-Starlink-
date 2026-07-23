@@ -15,18 +15,41 @@
 #
 # PENGGUNAAN:
 #   sudo bash run_controller.sh
+#
+# DIAGNOSTIK NOISE FLOOR (§15.11) — nol-kan loss acak (netem):
+#   sudo NOISE_FREE=1 bash run_controller.sh      (bila sudoers izinkan env)
+#   sudo bash run_controller.sh --noise-free       (selalu jalan; fallback)
+#
+# LOG PER-SESI (env-1, 12 Jul): seluruh output controller direkam ke
+#   logs/controller_<timestamp>.log (sekaligus tampil di terminal via tee).
+#   Motivasi: run anomali (mis. run-B RTT drift) tak bisa didiagnosis bila log
+#   hilang. Semua restart dalam satu sesi menumpuk di satu file.
 
 RYU_BIN="/home/octaviano16/Downloads/ryu-env-39/bin/ryu-manager"
 CONTROLLER="controller.py"
 MAX_RESTARTS=5
 RESTART_DELAY=2
 
+# Flag --noise-free → export NOISE_FREE=1 agar diwarisi ryu-manager (child).
+# sudo menghapus env, jadi jalur arg ini fallback yang selalu bekerja.
+if [ "$1" = "--noise-free" ]; then
+    export NOISE_FREE=1
+    echo "[WATCHDOG] ⚠ NOISE_FREE=1 aktif — controller akan nol-kan loss acak (§15.11, diagnostik)."
+fi
+
+# Log per-sesi: satu file untuk seluruh sesi (semua restart append ke sini).
+mkdir -p logs
+LOGFILE="logs/controller_$(date +%Y%m%d-%H%M%S).log"
+echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0})"
+
 restart_count=0
 
 while [ $restart_count -lt $MAX_RESTARTS ]; do
-    echo "[WATCHDOG] Memulai ryu-manager (restart ke-$restart_count)..."
-    $RYU_BIN --observe-links $CONTROLLER
-    exit_code=$?
+    echo "[WATCHDOG] Memulai ryu-manager (restart ke-$restart_count)..." | tee -a "$LOGFILE"
+    # tee → output ke terminal DAN file. PIPESTATUS[0] = exit-code ryu-manager
+    # (BUKAN tee, yg selalu 0) — wajib agar logika restart watchdog tetap benar.
+    $RYU_BIN --observe-links $CONTROLLER 2>&1 | tee -a "$LOGFILE"
+    exit_code=${PIPESTATUS[0]}
 
     if [ $exit_code -eq 0 ]; then
         echo "[WATCHDOG] ryu-manager berhenti normal (exit 0). Tidak restart."
