@@ -12,6 +12,10 @@ venv/
 
 # Output
 results/
+# artefak analyze_order_sensitivity.py (regenerable, seed tetap)
+order_sensitivity.csv
+# log controller per-sesi (env-1) — besar, generated
+logs/
 
 # Node
 node_modules/
