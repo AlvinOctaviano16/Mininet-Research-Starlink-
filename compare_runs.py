@@ -118,6 +118,23 @@ def _make_epoch_to_tick(timeline, ts_index):
     return f
 
 
+def _start_phase(t_start, timeline):
+    """Fase sub-detik start test terhadap jendela tick pertamanya (§15.9).
+
+    = epoch flip tick pertama (baris timeline pertama yang ts-nya BERGANTI)
+    dikurangi t_start. Nilai ≈1.0 → test mulai TEPAT di awal jendela tick
+    (bucket tick pertama utuh); ≈0.1 → mulai di ujung jendela (bucket sangat
+    parsial). None bila t_start/flip tak tersedia. Murni diagnostik — tidak
+    mengubah alignment (resolusi alignment tetap 1 tick)."""
+    if t_start is None or not timeline:
+        return None
+    ts0 = timeline[0][1]
+    for e, ts in timeline:
+        if ts != ts0:
+            return round(e - t_start, 3)
+    return None
+
+
 # ── ekstraksi metrik per unit ─────────────────────────────────────────────────
 
 def _throughput_by_tick(json_path, t_start, e2t):
@@ -145,6 +162,38 @@ def _loss_by_tick(server_json_path, t_start, e2t):
             total = max(int(s.get('packets', 1)), 1)
             lost = int(s.get('lost_packets', 0) or 0)
             out[tk] = lost / total * 100.0
+    return out
+
+
+def _retrans_by_tick(client_json_path, t_start, e2t):
+    """TCP 'loss' proxy = retransmit-share per tick (%), terikat [0,100).
+
+    iperf3 TCP TIDAK melaporkan lost_packets (TCP menyembunyikan loss via
+    fast-retransmit/recovery), jadi tak ada padanan langsung UDP loss%. Proksi:
+    `sum.retransmits` (segmen dikirim ulang, di client JSON) sebagai FRAKSI dari
+    total segmen = retx / (data_pkts + retx) × 100, data_pkts = bytes / MSS 1448.
+    Bentuk fraksi (bukan retx/data_pkts polos) sengaja dipakai agar TERIKAT
+    [0,100): saat link near-stall (bytes≈0, retx>0) rasio polos meledak >100%
+    (mis. 3 retx / 1 pkt = 300%) dan mendominasi mean — fraksi menjenuhkannya
+    ke ~100% (jujur: 'detik ini nyaris semua aktivitas = retransmit').
+    ⚠ SEMANTIK BEDA dari UDP loss% (datagram hilang diukur di RECEIVER):
+    retransmit = reaksi SENDER (bisa > loss nyata saat spurious, < saat SACK).
+    Kolom loss TCP di CSV = retransmit-share %, UDP = datagram-loss %."""
+    data = _load_json(client_json_path)
+    out = {}
+    if not data or t_start is None:
+        return out
+    for iv in data.get('intervals', []):
+        s = iv.get('sum', {})
+        if 'retransmits' not in s:              # server JSON / UDP → lewati
+            continue
+        tk = e2t(t_start + float(s.get('start', 0)) + 0.5)
+        if tk is None:
+            continue
+        retx = int(s.get('retransmits', 0) or 0)
+        data_pkts = float(s.get('bytes', 0)) / 1448.0        # MSS 1500-52
+        denom = data_pkts + retx
+        out[tk] = (retx / denom * 100.0) if denom > 0 else 0.0
     return out
 
 
@@ -184,14 +233,16 @@ def _cwnd_by_tick(csv_path, e2t):
 
 
 def extract_run(run_dir, ts_index):
-    """→ (units_metrics, tickstart_info, tickend_info).
+    """→ (units_metrics, tickstart_info, tickend_info, phase_info).
     units_metrics: {unit_name: {metric: {tick: value}}}.
     tickstart_info: {unit_name: tick_start} (baris timeline PERTAMA).
     tickend_info:   {unit_name: tick_end}   (baris timeline TERAKHIR).
+    phase_info:     {unit_name: fase_start_s} (§15.9 — diagnostik sub-detik).
     """
     units = {}
     tickstarts = {}
     tickends = {}
+    phases = {}
 
     def _register(unit_name, d, suffix, proto, has_cwnd, thr_json, srv_json):
         t_start = _read_float(os.path.join(d, f't_start_{suffix}.txt'))
@@ -214,11 +265,16 @@ def extract_run(run_dir, ts_index):
             loss = _loss_by_tick(os.path.join(d, srv_json), t_start, e2t)
             if loss:
                 m['loss'] = loss
+        elif proto == 'tcp':                    # TCP: retransmit-rate sbg proksi loss
+            loss = _retrans_by_tick(os.path.join(d, thr_json), t_start, e2t)
+            if loss:
+                m['loss'] = loss
         if m:
             units[unit_name] = m
             # tick_start/end = tick pada baris timeline pertama & terakhir
             tickstarts[unit_name] = ts_index.get(timeline[0][1])
             tickends[unit_name] = ts_index.get(timeline[-1][1])
+            phases[unit_name] = _start_phase(t_start, timeline)
 
     # unit standar
     for scen, suffix, proto, has_cwnd in STD_UNITS:
@@ -243,14 +299,16 @@ def extract_run(run_dir, ts_index):
                 units[f'udp_u2u_{tag}'] = m
                 tickstarts[f'udp_u2u_{tag}'] = ts_index.get(timeline[0][1])
                 tickends[f'udp_u2u_{tag}'] = ts_index.get(timeline[-1][1])
+                phases[f'udp_u2u_{tag}'] = _start_phase(t_start, timeline)
         # rtt bidir (ping tunggal untuk sesi video call)
         rtt = _ping_rtt_by_tick(os.path.join(d, 'ping_bidir.log'), e2t)
         if rtt:
             units['udp_u2u_bidir'] = {'rtt': rtt}
             tickstarts['udp_u2u_bidir'] = ts_index.get(timeline[0][1])
             tickends['udp_u2u_bidir'] = ts_index.get(timeline[-1][1])
+            phases['udp_u2u_bidir'] = _start_phase(t_start, timeline)
 
-    return units, tickstarts, tickends
+    return units, tickstarts, tickends, phases
 
 
 # ── penulisan output ───────────────────────────────────────────────────────────
@@ -270,7 +328,8 @@ def compute_overlaps(units_a, ts_a, te_a, units_b, ts_b, te_b,
         ra = [sa, ea] if (u in units_a and sa is not None and ea is not None) else None
         rb = [sb, eb] if (u in units_b and sb is not None and eb is not None) else None
         info = {'tick_range_a': ra, 'tick_range_b': rb, 'intersection': None,
-                'n_ticks_both': 0, 'n_ticks_only_a': 0, 'n_ticks_only_b': 0,
+                'intersection_used': None, 'n_ticks_both': 0, 'n_ticks_used': 0,
+                'n_ticks_only_a': 0, 'n_ticks_only_b': 0,
                 'coverage_pct': 0.0, 'warning': None}
         if ra is None or rb is None:
             if ra is None and rb is None:
@@ -290,6 +349,16 @@ def compute_overlaps(units_a, ts_a, te_a, units_b, ts_b, te_b,
                          'n_ticks_only_a': dur_a - n_both,
                          'n_ticks_only_b': dur_b - n_both,
                          'coverage_pct': round(cov, 1)})
+            # ── TRIM TICK TEPI (§15.9): tick pertama & terakhir irisan =
+            # bucket PARSIAL (test mulai/berakhir di tengah jendela tick →
+            # sampel tak utuh, rata-rata bias). CSV RESMI pakai
+            # intersection_used = [lo+1, hi-1]; irisan mentah tetap tercatat.
+            if hi - 1 >= lo + 1:
+                info['intersection_used'] = [lo + 1, hi - 1]
+                info['n_ticks_used'] = hi - 1 - lo
+            else:
+                info['warning'] = ('irisan < 3 tick — habis oleh trim tepi; '
+                                   'unit dikeluarkan dari aligned CSV')
             if cov < warn_pct:
                 info['warning'] = (f'coverage {cov:.1f}% < {warn_pct:.0f}% — '
                                    f'irisan kecil, PERIKSA (mis. replay kehabisan tick)')
@@ -336,11 +405,13 @@ def _write_csv(path, metric, units_a, units_b, unit_names, tick_filter):
 
 
 def _write_intersect_csv(path, metric, units_a, units_b, overlaps):
-    """CSV RESMI: HANYA unit dgn irisan valid, HANYA tick di dalam irisan unit itu."""
+    """CSV RESMI: HANYA unit dgn irisan valid, HANYA tick di dalam irisan
+    TERPANGKAS unit itu (intersection_used = irisan minus tick tepi §15.9;
+    bucket parsial di tick pertama/terakhir tidak ikut klaim resmi)."""
     unit_names = [u for u in _units_with_metric(metric, units_a, units_b)
-                  if overlaps.get(u, {}).get('intersection')]
+                  if overlaps.get(u, {}).get('intersection_used')]
     def _in_overlap(u, tk):
-        lo, hi = overlaps[u]['intersection']
+        lo, hi = overlaps[u]['intersection_used']
         return lo <= tk <= hi
     return _write_csv(path, metric, units_a, units_b, unit_names, _in_overlap)
 
@@ -395,8 +466,8 @@ def main():
     ts_index = find_tick.build_ts_index(args.trace)
     print(f'[COMPARE] Trace ticks: {len(ts_index)}')
 
-    units_a, ts_a, te_a = extract_run(dir_a, ts_index)
-    units_b, ts_b, te_b = extract_run(dir_b, ts_index)
+    units_a, ts_a, te_a, ph_a = extract_run(dir_a, ts_index)
+    units_b, ts_b, te_b, ph_b = extract_run(dir_b, ts_index)
     print(f'[COMPARE] Unit A: {sorted(units_a)}')
     print(f'[COMPARE] Unit B: {sorted(units_b)}')
     if not units_a or not units_b:
@@ -405,16 +476,25 @@ def main():
 
     # ── Irisan (intersect) tick PER UNIT + laporan overlap ──
     overlaps = compute_overlaps(units_a, ts_a, te_a, units_b, ts_b, te_b)
-    print('[COMPARE] ── Overlap per unit (irisan A∩B) ──')
+    # fase sub-detik per unit (§15.9 — diagnostik) ikut ke manifest overlap
+    for u in overlaps:
+        overlaps[u]['phase_a_s'] = ph_a.get(u)
+        overlaps[u]['phase_b_s'] = ph_b.get(u)
+    print('[COMPARE] ── Overlap per unit (irisan A∩B; CSV pakai irisan TERPANGKAS) ──')
     for u in sorted(overlaps):
         ov = overlaps[u]
         if ov['intersection']:
             lo, hi = ov['intersection']
-            msg = f'irisan [{lo},{hi}] = {ov["n_ticks_both"]} tick ({ov["coverage_pct"]}%)'
+            used = ov.get('intersection_used')
+            trim = f' → dipakai [{used[0]},{used[1]}]' if used else ' → KOSONG stlh trim'
+            msg = (f'irisan [{lo},{hi}]{trim} ({ov["coverage_pct"]}%)')
         else:
             msg = 'TIDAK ADA irisan'
+        pa, pb = ov.get('phase_a_s'), ov.get('phase_b_s')
+        fase = (f'  fase A={pa}s B={pb}s'
+                if pa is not None or pb is not None else '')
         flag = f'  ⚠ {ov["warning"]}' if ov['warning'] else ''
-        print(f'[COMPARE]   {u:20s} {msg}{flag}')
+        print(f'[COMPARE]   {u:20s} {msg}{fase}{flag}')
 
     out_dir = os.path.join(base, f'compare_{args.run_a}_vs_{args.run_b}')
     aligned_dir = os.path.join(out_dir, 'aligned')
@@ -447,15 +527,16 @@ def main():
                   f'       python3 tests/visualizer.py --run-id {args.run_a if tag=="A" else args.run_b}')
 
     manifest = {
-        'schema': 'compare_v2',
+        'schema': 'compare_v3',   # v3: +edge-trim (intersection_used) & fase (§15.9)
         'created_at': datetime.now(WITA_TZ).isoformat(timespec='seconds'),
         'trace': args.trace,
         'trace_ticks': len(ts_index),
         'coverage_warn_pct': COVERAGE_WARN_PCT,
+        'edge_trim_ticks': 1,     # tick tepi yang dibuang tiap sisi irisan (CSV resmi)
         'run_a': {'run_id': args.run_a, 'label': label_a,
-                  'tick_start': ts_a, 'tick_end': te_a},
+                  'tick_start': ts_a, 'tick_end': te_a, 'start_phase_s': ph_a},
         'run_b': {'run_id': args.run_b, 'label': label_b,
-                  'tick_start': ts_b, 'tick_end': te_b},
+                  'tick_start': ts_b, 'tick_end': te_b, 'start_phase_s': ph_b},
         'overlap': overlaps,
         'metrics_units': metrics_units,
     }

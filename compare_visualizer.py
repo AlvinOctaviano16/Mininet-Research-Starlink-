@@ -14,6 +14,7 @@ Pakai:
 import argparse
 import json
 import os
+import statistics
 import sys
 
 import matplotlib
@@ -67,8 +68,11 @@ def _plot_metric(metric, csv_path, images_dir, label_a, label_b):
     if n == 0:
         return
 
-    fig, axes = plt.subplots(n, 1, figsize=(11, max(2.6 * n, 3.2)), squeeze=False,
-                             sharex=True)
+    # sharex=False (default): tiap unit = skenario berbeda yang berjalan di
+    # window tick BERBEDA (berurutan: tcp→udp→u2u) → sumbu-x per-subplot dikunci
+    # ke window IRISAN unit itu sendiri (set_xlim di loop), bukan rentang
+    # gabungan seluruh sesi (yang membuat data mengkerut di pojok subplot).
+    fig, axes = plt.subplots(n, 1, figsize=(11, max(2.6 * n, 3.2)), squeeze=False)
     axes = axes[:, 0]
 
     def _xy(ticks, ys):
@@ -90,7 +94,16 @@ def _plot_metric(metric, csv_path, images_dir, label_a, label_b):
         ax.grid(True, alpha=0.3)
         ax.legend(fontsize=8, loc='best')
 
-    axes[-1].set_xlabel('Trace tick (geometri satelit identik)', fontsize=10)
+        # Kunci sumbu-x ke window IRISAN unit ini (extent data xa+xb), bukan
+        # rentang gabungan semua unit. Tanpa ini, subplot dgn data di tick
+        # 54-227 tampil di sumbu 54-1376 (mengkerut). Margin 2% biar titik tepi
+        # tak mepet bingkai. xlabel per-subplot krn tiap window beda.
+        xs_all = xa + xb
+        if xs_all:
+            lo, hi = min(xs_all), max(xs_all)
+            pad = max(1.0, (hi - lo) * 0.02)
+            ax.set_xlim(lo - pad, hi + pad)
+        ax.set_xlabel('Trace tick (geometri satelit identik)', fontsize=9)
     fig.suptitle(f'{title} — {label_a} vs {label_b}', fontsize=13, y=0.995)
     fig.tight_layout(rect=[0, 0, 1, 0.99])
 
@@ -100,6 +113,158 @@ def _plot_metric(metric, csv_path, images_dir, label_a, label_b):
     fig.savefig(png, dpi=150, bbox_inches='tight')
     plt.close(fig)
     print(f'[OK] compare_{metric}.png + .pdf  ({n} unit)')
+
+
+# ── Tabel Noise & Korelasi ────────────────────────────────────────────────────
+
+def _spearman(A, B):
+    """Spearman ρ (rank correlation) — manual, tanpa scipy. SAMA dgn skrip
+    analisis sebelumnya agar angka konsisten. Rank sederhana (ties diurut stabil)."""
+    n = len(A)
+    if n < 3:
+        return float('nan')
+
+    def rank(x):
+        idx = sorted(range(len(x)), key=lambda i: x[i])
+        r = [0] * len(x)
+        for pos, i in enumerate(idx):
+            r[i] = pos + 1
+        return r
+
+    ra, rb = rank(A), rank(B)
+    d2 = sum((ra[i] - rb[i]) ** 2 for i in range(n))
+    return 1 - 6 * d2 / (n * (n ** 2 - 1))
+
+
+def _paired(series_unit):
+    """{'A':[...], 'B':[...]} (None utk sel kosong) → (A, B) hanya pasangan lengkap."""
+    a = series_unit.get('A', [])
+    b = series_unit.get('B', [])
+    A, B = [], []
+    for va, vb in zip(a, b):
+        if va is not None and vb is not None:
+            A.append(va)
+            B.append(vb)
+    return A, B
+
+
+def _noise_floor(A, B):
+    """Noise floor = sebaran %diff simetris PER-TICK → (median, p90).
+
+    Beda dari '%diff mean' (selisih rata-rata, di mana noise saling MENIADAKAN):
+    ini distribusi |A_t−B_t| / max(|A_t|,|B_t|) × 100 tiap tick, jadi mengukur
+    ketidaksepakatan run-ke-run YANG SEBENARNYA (algoritma+geometri identik →
+    seluruh sebaran ini = lantai noise metrik itu). median = tipikal, p90 = ekor.
+
+    Penyebut = max(|A|,|B|) → rentang TERIKAT [0%,100%] (bukan mean → [0%,200%]).
+    Bukti batas: WLOG A≥B≥0 → |A−B|/max = (A−B)/A = 1−B/A ≤ 1 = 100%, tercapai
+    saat salah satu = 0. Tetap SIMETRIS (max tak peduli urutan A/B). Baca:
+    "berapa % dari nilai terbesar yang berbeda". NaN bila < 3 pasangan lengkap."""
+    ps = []
+    for a, b in zip(A, B):
+        d = max(abs(a), abs(b))
+        if d > 0:
+            ps.append(100.0 * abs(a - b) / d)
+    if len(ps) < 3:
+        return float('nan'), float('nan')
+    ps.sort()
+    med = statistics.median(ps)
+    p90 = ps[max(0, int(0.9 * len(ps)) - 1)]
+    return med, p90
+
+
+def _compute_stats(csv_path):
+    """→ list (unit, mean_A, mean_B, %diff_mean, floor_med, floor_p90, pearson_r,
+    spearman_rho), urut unit."""
+    _, series = _read_aligned(csv_path)
+    out = []
+    for unit in sorted(series):
+        A, B = _paired(series[unit])
+        if len(A) < 3:
+            continue
+        mA, mB = statistics.mean(A), statistics.mean(B)
+        # %diff SIMETRIS terikat [0%,100%]: tidak ada "nilai awal"/referensi — A & B
+        # setara (algoritma sama, geometri identik). Denominator = max(|mA|,|mB|)
+        # → hasil sama bila A↔B ditukar, DAN mentok 100% (bekas: /mean → [0,200%];
+        # jauh bekas: /mA → asimetris). Baca: "% dari mean terbesar yang berbeda".
+        denom = max(abs(mA), abs(mB))
+        pct = 100.0 * abs(mA - mB) / denom if denom else 0.0
+        fl_med, fl_p90 = _noise_floor(A, B)
+        try:
+            r = statistics.correlation(A, B)   # Pearson (butuh variansi > 0)
+        except Exception:
+            r = float('nan')
+        out.append((unit, mA, mB, pct, fl_med, fl_p90, r, _spearman(A, B)))
+    return out
+
+
+def _render_stats_table(aligned_dir, images_dir, label_a, label_b):
+    """Render 1 gambar tabel (semua metrik, grup per-metrik) → compare_stats_table.
+    Kolom: Metrik, unit, mean_A, mean_B, %diff simetris, noise floor (median &
+    p90 %diff per-tick), Pearson r, Spearman ρ."""
+    metrics = [('throughput', 'THROUGHPUT'), ('rtt', 'RTT'),
+               ('cwnd', 'CWND'), ('loss', 'LOSS')]
+    groups = []
+    for met, title in metrics:
+        p = os.path.join(aligned_dir, f'{met}_aligned.csv')
+        if os.path.exists(p):
+            rows = _compute_stats(p)
+            if rows:
+                groups.append((title, rows))
+    if not groups:
+        return False
+
+    header = ['Metrik', 'unit', f'mean\n{label_a}', f'mean\n{label_b}',
+              '%diff\nsimetris', 'floor\nmedian', 'floor\np90',
+              'Pearson\nr', 'Spearman\nρ']
+    band = ['#eef2f6', '#ffffff']          # dua abu sangat terang (recessive)
+
+    def _fmt(x):
+        return '—' if x != x else f'{x:.3f}'   # NaN → em-dash
+
+    def _fpc(x):
+        return '—' if x != x else f'{x:.1f}%'   # NaN → em-dash
+
+    cell_text, cell_colors = [], []
+    for gi, (title, rows) in enumerate(groups):
+        bg = band[gi % 2]
+        for ri, (unit, mA, mB, pct, fl_med, fl_p90, r, rho) in enumerate(rows):
+            cell_text.append([title if ri == 0 else '', unit,
+                              f'{mA:.2f}', f'{mB:.2f}', f'{pct:.1f}%',
+                              _fpc(fl_med), _fpc(fl_p90),
+                              _fmt(r), _fmt(rho)])
+            cell_colors.append([bg] * len(header))
+
+    nrows = len(cell_text)
+    fig, ax = plt.subplots(figsize=(12, max(2.6, 0.34 * (nrows + 1) + 0.7)))
+    ax.axis('off')
+    ax.set_title(f'Noise floor (%diff per-tick) & Korelasi per unit — {label_a} vs {label_b}',
+                 fontsize=12, pad=14, loc='left')
+
+    tbl = ax.table(cellText=cell_text, colLabels=header, cellColours=cell_colors,
+                   colWidths=[0.12, 0.18, 0.10, 0.10, 0.10, 0.10, 0.10, 0.10, 0.11],
+                   loc='center', cellLoc='right')
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(8.5)
+    tbl.scale(1, 1.4)
+    for (row, col), cell in tbl.get_celld().items():
+        cell.set_edgecolor('#d0d5da')
+        cell.set_linewidth(0.4)
+        if row == 0:                                    # header
+            cell.set_facecolor('#2b3a4a')
+            cell.set_text_props(color='white', fontweight='bold', ha='center')
+            cell.set_height(cell.get_height() * 1.7)
+        elif col in (0, 1):                             # Metrik & unit rata-kiri
+            cell.set_text_props(ha='left',
+                                fontweight='bold' if col == 0 else 'normal')
+
+    png = os.path.join(images_dir, 'compare_stats_table.png')
+    pdf = os.path.join(images_dir, 'compare_stats_table.pdf')
+    fig.savefig(pdf, dpi=300, bbox_inches='tight', format='pdf')
+    fig.savefig(png, dpi=150, bbox_inches='tight')
+    plt.close(fig)
+    print(f'[OK] compare_stats_table.png + .pdf  ({nrows} baris)')
+    return True
 
 
 def main():
@@ -136,6 +301,10 @@ def main():
         if os.path.exists(csv_path):
             _plot_metric(metric, csv_path, images_dir, label_a, label_b)
             made += 1
+
+    # Tabel ringkasan Noise & Korelasi (1 gambar, semua metrik)
+    if _render_stats_table(aligned_dir, images_dir, label_a, label_b):
+        made += 1
 
     if made == 0:
         print('[WARN] Tidak ada CSV aligned untuk diplot.')
