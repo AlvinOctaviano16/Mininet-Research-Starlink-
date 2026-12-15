@@ -1,0 +1,720 @@
+{
+    "application": {
+        "dpctl": "",
+        "ipBase": "10.0.0.0/24",
+        "openFlowVersions": {
+            "ovsOf10": "0",
+            "ovsOf11": "0",
+            "ovsOf12": "0",
+            "ovsOf13": "1"
+        },
+        "startCLI": "0",
+        "switchType": "ovs",
+        "terminalType": "xterm"
+    },
+    "controllers": [
+        {
+            "opts": {
+                "controllerType": "remote",
+                "hostname": "c0",
+                "remoteIP": "127.0.0.1",
+                "remotePort": 6653
+            },
+            "x": "90",
+            "y": "90"
+        }
+    ],
+    "hosts": [
+        {
+            "number": "1",
+            "opts": {
+                "hostname": "gateway",
+                "ip": "10.0.0.254",
+                "nodeNum": 1,
+                "sched": "host"
+            },
+            "x": "780",
+            "y": "880"
+        },
+        {
+            "number": "2",
+            "opts": {
+                "hostname": "user",
+                "ip": "10.0.0.1",
+                "nodeNum": 2,
+                "sched": "host"
+            },
+            "x": "300",
+            "y": "880"
+        },
+        {
+            "number": "3",
+            "opts": {
+                "hostname": "user2",
+                "ip": "10.0.0.2",
+                "nodeNum": 3,
+                "sched": "host"
+            },
+            "x": "1260",
+            "y": "880"
+        }
+    ],
+    "links": [
+        {
+            "dest": "s16",
+            "opts": {},
+            "src": "user"
+        },
+        {
+            "dest": "s2",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s3",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s4",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s5",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s6",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s7",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s8",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s9",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s17",
+            "opts": {},
+            "src": "gateway"
+        },
+        {
+            "dest": "s2",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s3",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s4",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s5",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s6",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s7",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s8",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s9",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s18",
+            "opts": {},
+            "src": "user2"
+        },
+        {
+            "dest": "s2",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s3",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s4",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s5",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s6",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s7",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s8",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s9",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s1",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s1",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s1",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s2",
+            "opts": {},
+            "src": "s1"
+        },
+        {
+            "dest": "s3",
+            "opts": {},
+            "src": "s1"
+        },
+        {
+            "dest": "s14",
+            "opts": {},
+            "src": "s1"
+        },
+        {
+            "dest": "s15",
+            "opts": {},
+            "src": "s1"
+        },
+        {
+            "dest": "s3",
+            "opts": {},
+            "src": "s2"
+        },
+        {
+            "dest": "s4",
+            "opts": {},
+            "src": "s2"
+        },
+        {
+            "dest": "s4",
+            "opts": {},
+            "src": "s3"
+        },
+        {
+            "dest": "s5",
+            "opts": {},
+            "src": "s4"
+        },
+        {
+            "dest": "s6",
+            "opts": {},
+            "src": "s4"
+        },
+        {
+            "dest": "s6",
+            "opts": {},
+            "src": "s5"
+        },
+        {
+            "dest": "s7",
+            "opts": {},
+            "src": "s5"
+        },
+        {
+            "dest": "s7",
+            "opts": {},
+            "src": "s6"
+        },
+        {
+            "dest": "s8",
+            "opts": {},
+            "src": "s7"
+        },
+        {
+            "dest": "s9",
+            "opts": {},
+            "src": "s7"
+        },
+        {
+            "dest": "s9",
+            "opts": {},
+            "src": "s8"
+        },
+        {
+            "dest": "s10",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s10",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s10",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s10",
+            "opts": {},
+            "src": "s8"
+        },
+        {
+            "dest": "s10",
+            "opts": {},
+            "src": "s9"
+        },
+        {
+            "dest": "s11",
+            "opts": {},
+            "src": "s10"
+        },
+        {
+            "dest": "s12",
+            "opts": {},
+            "src": "s10"
+        },
+        {
+            "dest": "s11",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s11",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s11",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s12",
+            "opts": {},
+            "src": "s11"
+        },
+        {
+            "dest": "s13",
+            "opts": {},
+            "src": "s11"
+        },
+        {
+            "dest": "s12",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s12",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s12",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s13",
+            "opts": {},
+            "src": "s12"
+        },
+        {
+            "dest": "s13",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s13",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s13",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s14",
+            "opts": {},
+            "src": "s13"
+        },
+        {
+            "dest": "s14",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s14",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s14",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s15",
+            "opts": {},
+            "src": "s14"
+        },
+        {
+            "dest": "s15",
+            "opts": {},
+            "src": "s16"
+        },
+        {
+            "dest": "s15",
+            "opts": {},
+            "src": "s17"
+        },
+        {
+            "dest": "s15",
+            "opts": {},
+            "src": "s18"
+        },
+        {
+            "dest": "s15",
+            "opts": {},
+            "src": "s2"
+        }
+    ],
+    "switches": [
+        {
+            "number": "1",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s1",
+                "netflow": "0",
+                "nodeNum": 1,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "780.0",
+            "y": "60.0"
+        },
+        {
+            "number": "2",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s2",
+                "netflow": "0",
+                "nodeNum": 2,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "902.0209929227401",
+            "y": "85.93636270721976"
+        },
+        {
+            "number": "3",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s3",
+                "netflow": "0",
+                "nodeNum": 3,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "1002.9434476432183",
+            "y": "159.26081809234253"
+        },
+        {
+            "number": "4",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s4",
+                "netflow": "0",
+                "nodeNum": 4,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "1065.316954888546",
+            "y": "267.2949016875158"
+        },
+        {
+            "number": "5",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s5",
+                "netflow": "0",
+                "nodeNum": 5,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "1078.356568610482",
+            "y": "391.35853898029603"
+        },
+        {
+            "number": "6",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s6",
+                "netflow": "0",
+                "nodeNum": 6,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "1039.8076211353316",
+            "y": "509.99999999999994"
+        },
+        {
+            "number": "7",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s7",
+                "netflow": "0",
+                "nodeNum": 7,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "956.335575687742",
+            "y": "602.7050983124842"
+        },
+        {
+            "number": "8",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s8",
+                "netflow": "0",
+                "nodeNum": 8,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "842.3735072453278",
+            "y": "653.4442802201418"
+        },
+        {
+            "number": "9",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s9",
+                "netflow": "0",
+                "nodeNum": 9,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "717.6264927546723",
+            "y": "653.4442802201418"
+        },
+        {
+            "number": "10",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s10",
+                "netflow": "0",
+                "nodeNum": 10,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "603.6644243122581",
+            "y": "602.7050983124842"
+        },
+        {
+            "number": "11",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s11",
+                "netflow": "0",
+                "nodeNum": 11,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "520.1923788646684",
+            "y": "510.0000000000001"
+        },
+        {
+            "number": "12",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s12",
+                "netflow": "0",
+                "nodeNum": 12,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "481.643431389518",
+            "y": "391.35853898029626"
+        },
+        {
+            "number": "13",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s13",
+                "netflow": "0",
+                "nodeNum": 13,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "494.6830451114539",
+            "y": "267.2949016875158"
+        },
+        {
+            "number": "14",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s14",
+                "netflow": "0",
+                "nodeNum": 14,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "557.0565523567818",
+            "y": "159.26081809234242"
+        },
+        {
+            "number": "15",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s15",
+                "netflow": "0",
+                "nodeNum": 15,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "657.97900707726",
+            "y": "85.9363627072197"
+        },
+        {
+            "number": "16",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s16",
+                "netflow": "0",
+                "nodeNum": 16,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "300",
+            "y": "760"
+        },
+        {
+            "number": "17",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s17",
+                "netflow": "0",
+                "nodeNum": 17,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "780",
+            "y": "760"
+        },
+        {
+            "number": "18",
+            "opts": {
+                "controllers": [
+                    "c0"
+                ],
+                "dpctl": "",
+                "hostname": "s18",
+                "netflow": "0",
+                "nodeNum": 18,
+                "sflow": "0",
+                "switchType": "ovs"
+            },
+            "x": "1260",
+            "y": "760"
+        }
+    ],
+    "version": "2"
+}
