@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "type": "trace",
+  "trace_file": "bismillah.jsonl",
+  "sha256": "935b85ed42d4cc9fca9c7ec041f80104be0947475cddfb11b088f26690f604ff",
+  "num_ticks": 1808,
+  "tick_interval_s": 1,
+  "recorded_start": "2026-07-23T11:41:59+08:00",
+  "recorded_end": "2026-07-23T12:12:07+08:00",
+  "recorder_git_commit": "60d788a7d8ab9a87196e4aedbeabf621416d38c3",
+  "tle_source": "CelesTrak starlink group",
+  "tle_fetched_at": null,
+  "ground": {
+    "ut1": [
+      -5.548,
+      120.196
+    ],
+    "ut2": [
+      -4.013778,
+      119.622667
+    ],
+    "gw": [
+      -5.172707,
+      119.433159
+    ]
+  },
+  "constants": {
+    "min_elevation_deg": 25.0,
+    "slots": 15,
+    "preemption_margin_deg": 15.0,
+    "altitude_km": [
+      400,
+      700
+    ]
+  },
+  "notes": ""
+}

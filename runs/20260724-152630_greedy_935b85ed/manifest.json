@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "type": "run",
+  "run_id": "20260724-152630_greedy_935b85ed",
+  "trace_file": "traces/bismillah.jsonl",
+  "trace_sha256": "935b85ed42d4cc9fca9c7ec041f80104be0947475cddfb11b088f26690f604ff",
+  "start_tick": 0,
+  "num_ticks": 60,
+  "algo_name": "greedy",
+  "algo_params": {
+    "max_isl_km": 2500.0,
+    "max_degree": 3
+  },
+  "seed": 42,
+  "git_commit": "fd90628f241ef8df789521c158bbf9df2e4555aa",
+  "started_at": "2026-07-24T15:26:30+08:00",
+  "finished_at": "2026-07-24T15:26:30+08:00",
+  "csv_file": "metrics.csv",
+  "csv_sha256": "acb520625a6906613453b5ed95243c8ae9daa84547c369cd355381b5723ecb6c",
+  "host": {
+    "python": "3.14.6",
+    "platform": "Linux-7.1.3-101.fc43.x86_64-x86_64-with-glibc2.42"
+  }
+}
