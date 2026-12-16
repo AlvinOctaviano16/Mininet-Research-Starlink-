@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 
+import constellation
+
 SLOT_STATE_FILE = "slot_assignment_state.json"
 SESSION_FILE    = "radar_session.json"   # token sesi radar (§15.10)
 
@@ -96,7 +98,7 @@ def _write_trace_manifest(record_path, recorded_start, recorded_end,
         },
         "constants": {
             "min_elevation_deg": 25.0,
-            "slots": 15,
+            "slots": constellation.N_SAT,
             "preemption_margin_deg": 15.0,
             "altitude_km": [400, 700],
         },
@@ -189,6 +191,9 @@ def run_live_tracker(record_path=None, duration=None):
             with open(SLOT_STATE_FILE, 'r') as f:
                 saved = json.load(f)
             if isinstance(saved, dict):
+                # Buang slot di luar jumlah sekarang (N_SAT bisa diturunkan).
+                saved = {k: v for k, v in saved.items()
+                         if k in constellation.sat_ids()}
                 slot_assignment = saved
                 print(f"   [SLOT] State lama di-restore: {len(saved)} slot dari {SLOT_STATE_FILE}")
                 for s_id, name in sorted(saved.items()):
@@ -298,7 +303,7 @@ def run_live_tracker(record_path=None, duration=None):
             unassigned = [item for item in visible_sats if item['name'] not in assigned_names]
 
             # Langkah B: Isi slot yang kosong secara natural terlebih dahulu
-            all_slots  = [f"s{i}" for i in range(1, 16)]
+            all_slots  = constellation.sat_ids()
             empty_slots = sorted(
                 [s for s in all_slots if s not in slot_assignment],
                 key=lambda x: int(x[1:])
@@ -493,6 +498,13 @@ def run_replay(trace_path, start_tick=0, num_ticks=None, speed=1.0):
               f"         file    : {actual_sha}\n"
               f"         Trace berubah sejak direkam — replay dibatalkan.",
               file=sys.stderr)
+        sys.exit(1)
+
+    slots = manifest.get("constants", {}).get("slots", constellation.LEGACY_N_SAT)
+    if slots != constellation.N_SAT:
+        print(f"[REPLAY] ERROR: trace direkam dengan {slots} slot, sedangkan "
+              f"constellation.N_SAT = {constellation.N_SAT}. Samakan N_SAT atau "
+              f"rekam trace baru.", file=sys.stderr)
         sys.exit(1)
 
     # Muat baris trace (abaikan baris kosong di ekor, mis. crash mid-write).

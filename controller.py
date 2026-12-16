@@ -18,6 +18,7 @@ import time
 # update_network_graph (Opsi A) — graph & TC ISL terjalin & TC asimetris,
 # lihat CLAUDE.md §6/§10. Ditunda ke Tahap 3+.
 import handover
+import constellation as C   # satu sumber jumlah slot & penomoran
 import tc_batch   # TC_MODE=batch: satu proses `tc -batch` per tick (sim/satellite-versions)
 
 class StarlinkController(app_manager.RyuApp):
@@ -171,18 +172,18 @@ class StarlinkController(app_manager.RyuApp):
         #
         # Hanya untuk SATELIT (dpid 1-15). Match eth_type IPv4/ARP saja →
         # LLDP (0x88cc) TIDAK kena, topology discovery tetap jalan.
-        if 1 <= dpid <= 15:
+        if C.is_sat(dpid):
             parser = datapath.ofproto_parser
-            for j in range(1, 16):
+            for j in C.sat_nums():
                 if j == dpid:
                     continue                 # tak ada ISL ke diri sendiri
-                isl_port = j + 3             # eth(target+3): eth4..eth18
+                isl_port = C.isl_port(j)     # eth(target+3)
                 for eth_type in (0x0800, 0x0806):
                     self.add_flow(
                         datapath, 1,
                         parser.OFPMatch(eth_type=eth_type, in_port=isl_port),
                         [])                  # action kosong = DROP
-            self.logger.info(f"🛡️ [ANTI-BOCOR] Default-DROP terpasang di 14 port ISL s{dpid}")
+            self.logger.info(f"🛡️ [ANTI-BOCOR] Default-DROP terpasang di {C.N_SAT - 1} port ISL s{dpid}")
 
     @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
     def link_delete_handler(self, ev):
@@ -190,7 +191,7 @@ class StarlinkController(app_manager.RyuApp):
         src = ev.link.src.dpid
         dst = ev.link.dst.dpid
 
-        if src in [16, 17, 18] or dst in [16, 17, 18]:
+        if src in C.antenna_dpids() or dst in C.antenna_dpids():
             return
 
         self.logger.warning(f"🚨 [RADAR LLDP] ALERT: Link Laser s{src} <---> s{dst} PUTUS!")
@@ -222,7 +223,7 @@ class StarlinkController(app_manager.RyuApp):
         src = ev.link.src.dpid
         dst = ev.link.dst.dpid
 
-        if src in [16, 17, 18] or dst in [16, 17, 18]:
+        if src in C.antenna_dpids() or dst in C.antenna_dpids():
             return
 
         node_src = f"s{src}"
@@ -256,7 +257,7 @@ class StarlinkController(app_manager.RyuApp):
         ofp = dp.ofproto
         port = msg.desc
 
-        if dp.id not in range(1, 16):
+        if not C.is_sat(dp.id):
             return
 
         if msg.reason == ofp.OFPPR_MODIFY or msg.reason == ofp.OFPPR_DELETE:
@@ -362,7 +363,7 @@ class StarlinkController(app_manager.RyuApp):
             "dead_links": dead_links_list,
             "dead_ports": dead_ports_list,
             "active_nodes": sorted(
-                [f"s{dpid}" for dpid in self.datapaths.keys() if dpid not in (16, 17, 18)]),
+                [f"s{dpid}" for dpid in self.datapaths.keys() if dpid not in C.antenna_dpids()]),
             "handover_transient": now < self.handover_transient_until,
             # ── QCS1 FIX: gunakan current_hw_type (bisa None) ───────────────
             "handover_type": current_hw_type
@@ -639,8 +640,8 @@ class StarlinkController(app_manager.RyuApp):
             parser = dp.ofproto_parser
 
             # Port arah ATAS (menuju GW)
-            in_port_up  = access_port if i == 0 else int(sat_path[i-1][1:]) + 3
-            out_port_up = 2 if i == n - 1 else int(sat_path[i+1][1:]) + 3
+            in_port_up  = access_port if i == 0 else C.isl_port(int(sat_path[i-1][1:]))
+            out_port_up = 2 if i == n - 1 else C.isl_port(int(sat_path[i+1][1:]))
 
             # Arah BAWAH = kebalikan
             in_port_down, out_port_down = out_port_up, in_port_up
@@ -676,29 +677,31 @@ class StarlinkController(app_manager.RyuApp):
         s12 (UT2): dst .254/.1 → ingress_ut2; dst .2 → port1 (ke UT2)
         s11 (GW):  hairpin cross-port + delivery ke host gateway
         """
-        # ── s16 (UT1 Makassar) ───────────────────────────────────
-        if 16 in self.datapaths and ingress_ut1:
-            dp = self.datapaths[16]; p = dp.ofproto_parser
-            up = int(ingress_ut1[1:]) + 1
+        ut1, gw, ut2 = C.antenna_dpids()
+
+        # ── Antena UT1 ───────────────────────────────────────────
+        if ut1 in self.datapaths and ingress_ut1:
+            dp = self.datapaths[ut1]; p = dp.ofproto_parser
+            up = C.ant_port(int(ingress_ut1[1:]))
             for dst in ('10.0.0.254', '10.0.0.2'):   # UT1→GW, UT1→UT2
                 self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0800, ipv4_dst=dst), [p.OFPActionOutput(up)])
                 self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0806, arp_tpa=dst), [p.OFPActionOutput(up)])
             self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0800, ipv4_dst='10.0.0.1'), [p.OFPActionOutput(1)])
             self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0806, arp_tpa='10.0.0.1'), [p.OFPActionOutput(1)])
 
-        # ── s18 (UT2 Pare-Pare) ──────────────────────────────────
-        if 18 in self.datapaths and ingress_ut2:
-            dp = self.datapaths[18]; p = dp.ofproto_parser
-            up = int(ingress_ut2[1:]) + 1
+        # ── Antena UT2 ───────────────────────────────────────────
+        if ut2 in self.datapaths and ingress_ut2:
+            dp = self.datapaths[ut2]; p = dp.ofproto_parser
+            up = C.ant_port(int(ingress_ut2[1:]))
             for dst in ('10.0.0.254', '10.0.0.1'):   # UT2→GW, UT2→UT1
                 self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0800, ipv4_dst=dst), [p.OFPActionOutput(up)])
                 self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0806, arp_tpa=dst), [p.OFPActionOutput(up)])
             self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0800, ipv4_dst='10.0.0.2'), [p.OFPActionOutput(1)])
             self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0806, arp_tpa='10.0.0.2'), [p.OFPActionOutput(1)])
 
-        # ── s17 (Gateway + Hairpin Cross-Port) ───────────────────
-        if 17 in self.datapaths:
-            dp = self.datapaths[17]; p = dp.ofproto_parser
+        # ── Antena Gateway (+ Hairpin Cross-Port) ────────────────
+        if gw in self.datapaths:
+            dp = self.datapaths[gw]; p = dp.ofproto_parser
             ofp = dp.ofproto
 
             # dst=.254 → host gateway (eth1) — selalu
@@ -706,8 +709,8 @@ class StarlinkController(app_manager.RyuApp):
             self.add_flow(dp, 20, p.OFPMatch(eth_type=0x0806, arp_tpa='10.0.0.254'), [p.OFPActionOutput(1)])
 
             # Port gateway menuju masing-masing egress satellite
-            egp1 = int(egress_ut1[1:]) + 1 if egress_ut1 else None  # port ke egress UT1
-            egp2 = int(egress_ut2[1:]) + 1 if egress_ut2 else None  # port ke egress UT2
+            egp1 = C.ant_port(int(egress_ut1[1:])) if egress_ut1 else None  # port ke egress UT1
+            egp2 = C.ant_port(int(egress_ut2[1:])) if egress_ut2 else None  # port ke egress UT2
 
             # ── dst=10.0.0.1 (menuju UT1) ────────────────────────
             # Sumber bisa: (a) host gateway browsing balik, (b) UT2 hairpin
@@ -784,9 +787,9 @@ class StarlinkController(app_manager.RyuApp):
              arah turun (paket menuju UT di-drop, tak bocor via flow lama).
         """
         if ut_id == 1:
-            ant_dpid, ut_ip = 16, '10.0.0.1'
+            ant_dpid, ut_ip = C.ut1_dpid(), '10.0.0.1'
         else:
-            ant_dpid, ut_ip = 18, '10.0.0.2'
+            ant_dpid, ut_ip = C.ut2_dpid(), '10.0.0.2'
         # Langkah 1: tutup gerbang antena UT
         if ant_dpid in self.datapaths:
             self._clear_flows_on_switch(self.datapaths[ant_dpid])
@@ -852,16 +855,13 @@ class StarlinkController(app_manager.RyuApp):
         if is_transient and transient_type and affected_interface:
             if transient_type in ('FULL',):
                 dynamic_loss += self.TRANSIENT_LOSS_ADD
-            elif transient_type == 'INGRESS' and 's16-eth' in affected_interface:
+            elif (transient_type == 'INGRESS'
+                  and affected_interface.startswith(f's{C.ut1_dpid()}-eth')):
                 dynamic_loss += self.TRANSIENT_LOSS_ADD
-            elif transient_type == 'EGRESS' and '-eth2' in affected_interface:
+            elif transient_type == 'EGRESS' and C.port_of(affected_interface) == C.PORT_GW:
                 dynamic_loss += self.TRANSIENT_LOSS_ADD
-            elif transient_type == 'RELAY':
-                if ('-eth' in affected_interface and 'eth1' not in affected_interface
-                        and 'eth2' not in affected_interface
-                        and 's16' not in affected_interface
-                        and 's17' not in affected_interface):
-                    dynamic_loss += self.TRANSIENT_LOSS_ADD * 0.4
+            elif transient_type == 'RELAY' and C.relay_affected(affected_interface):
+                dynamic_loss += self.TRANSIENT_LOSS_ADD * 0.4
 
         return round(min(dynamic_loss, 15.0), 3)
 
@@ -880,8 +880,8 @@ class StarlinkController(app_manager.RyuApp):
     def update_network_graph(self):
         self.G.clear()
 
-        for i in range(1, 16):
-            self.G.add_node(f"s{i}")
+        for s_name in C.sat_ids():
+            self.G.add_node(s_name)
 
         tc_commands = []
 
@@ -904,7 +904,7 @@ class StarlinkController(app_manager.RyuApp):
             dist_user     = trajectory['distance_user_km']
             delay_user_ms = (dist_user / self.speed_of_light) * 1000
 
-            iface_uplink = f"s16-eth{sat_num+1}"
+            iface_uplink = f"s{C.ut1_dpid()}-eth{C.ant_port(sat_num)}"
             loss_uplink  = self._compute_link_loss(
                 self.BASE_LOSS_UPLINK, elevation,
                 is_transient=is_transient, transient_type=hw_type,
@@ -925,7 +925,7 @@ class StarlinkController(app_manager.RyuApp):
             dist_gw     = trajectory['distance_gw_km']
             delay_gw_ms = (dist_gw / self.speed_of_light) * 1000
 
-            iface_gw_ant = f"s17-eth{sat_num+1}"
+            iface_gw_ant = f"s{C.gw_dpid()}-eth{C.ant_port(sat_num)}"
             iface_sat_gw = f"{s_id}-eth2"
             loss_gw      = self._compute_link_loss(
                 self.BASE_LOSS_GW, elevation,
@@ -945,7 +945,7 @@ class StarlinkController(app_manager.RyuApp):
             dist_ut2      = trajectory.get('distance_ut2_km', dist_user)
             delay_ut2_ms  = (dist_ut2 / self.speed_of_light) * 1000
 
-            iface_ut2_ant = f"s18-eth{sat_num+1}"
+            iface_ut2_ant = f"s{C.ut2_dpid()}-eth{C.ant_port(sat_num)}"
             loss_ut2_up   = self._compute_link_loss(
                 self.BASE_LOSS_UPLINK, elevation_ut2,
                 is_transient=is_transient, transient_type=hw_type,
@@ -989,7 +989,7 @@ class StarlinkController(app_manager.RyuApp):
                 self.G.add_edge(s_id, target_id, weight=delay_isl_ms)
 
                 target_num = int(target_id[1:])
-                port_num   = target_num + 3      # +3 karena eth3 = UT2
+                port_num   = C.isl_port(target_num)
                 iface_isl  = f"{s_id}-eth{port_num}"
 
                 loss_isl = self._compute_link_loss(

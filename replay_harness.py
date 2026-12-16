@@ -29,6 +29,7 @@ from datetime import datetime, timezone, timedelta
 
 import networkx as nx
 
+import constellation
 import topology
 import handover
 
@@ -119,6 +120,11 @@ def _verify_trace(trace_path):
               f"          manifest: {expected}\n          file    : {actual}\n"
               f"          Run GAGAL (jangan lanjut diam-diam, §13.5).",
               file=sys.stderr)
+        sys.exit(1)
+    slots = manifest.get("constants", {}).get("slots", constellation.LEGACY_N_SAT)
+    if slots != constellation.N_SAT:
+        print(f"[HARNESS] ERROR: trace {slots} slot != constellation.N_SAT "
+              f"{constellation.N_SAT}.", file=sys.stderr)
         sys.exit(1)
     return actual
 

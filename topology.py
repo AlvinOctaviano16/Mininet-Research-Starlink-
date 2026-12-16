@@ -14,6 +14,8 @@ tetap identik dengan tests/reference_impl.py (salinan beku).
 
 import networkx as nx
 
+import constellation
+
 # Konstanta di-inline dari controller.__init__ (b.83-84).
 SPEED_OF_LIGHT_KMS   = 299792.458
 MAX_ISL_DISTANCE_KM  = 2500.0
@@ -25,13 +27,13 @@ def build_greedy_topology(snapshot, dead_links=frozenset()):
     snapshot   : dict ephemeris (satu tick) — struktur mesh_ephemeris_dynamic.json.
     dead_links : set pasangan (s_id, target_id) yang di-skip (link mati).
 
-    Node = s1..s15 (SELALU, verbatim). Edge = 3 tetangga terdekat per satelit
+    Node = s1..sN (SELALU; N dari constellation.py). Edge = 3 tetangga terdekat per satelit
     ≤2500 km, degree-cap 3, weight = delay ms.
     """
     G = nx.Graph()
 
-    for i in range(1, 16):
-        G.add_node(f"s{i}")
+    for s_name in constellation.sat_ids():
+        G.add_node(s_name)
 
     for s_id, data in snapshot['satellites'].items():
         trajectory = data['trajectory'][0]
