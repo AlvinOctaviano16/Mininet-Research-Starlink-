@@ -126,6 +126,13 @@ class StarlinkController(app_manager.RyuApp):
         self.isl_caps = None
         self.logger.info(f"[ISL] Model ISL: {self.ISL_MODEL}")
 
+        # Pasang ulang flow juga bila PATH berubah walau ingress/egress tetap,
+        # agar paket mengikuti path yang dihitung. Perilaku lama (hanya saat
+        # nama berubah): `sudo bash run_controller.sh --no-path-reinstall`.
+        self.PATH_REINSTALL = os.environ.get('PATH_REINSTALL', '1').strip() != '0'
+        self.logger.info(f"[FLOW] Pasang ulang saat path berubah: "
+                         f"{'ya' if self.PATH_REINSTALL else 'tidak (perilaku lama)'}")
+
         self.logger.info("Memuat Data Ephemeris (JSON)...")
         self.ephemeris_data = self.load_ephemeris()
         self.timestep_interval = self.ephemeris_data.get('timestep_seconds', 1)
@@ -536,8 +543,16 @@ class StarlinkController(app_manager.RyuApp):
             )
             self.force_handover = False
 
-            # Minimal salah satu UT harus punya rute agar ada yang di-install
-            if (ut1_has_route or ut2_has_route) and handover_needed:
+            # Reroute ISL: path berubah (atau hilang/pulih) tanpa handover.
+            path_changed = self.PATH_REINSTALL and (
+                (sat_path_ut1 or []) != self.active_path or
+                (sat_path_ut2 or []) != self.active_path_ut2)
+            reroute_only = path_changed and not handover_needed
+
+            # Minimal salah satu UT harus punya rute agar ada yang di-install;
+            # bila path berubah menjadi kosong, tetap masuk untuk isolasi.
+            if ((ut1_has_route or ut2_has_route or path_changed)
+                    and (handover_needed or path_changed)):
                 # Klasifikasi tipe handover (berbasis UT1 untuk label utama)
                 ingress_changed = (ingress_name != self.active_ingress_name) and self.active_ingress_name
                 egress_changed  = (egress_name  != self.active_egress_name)  and self.active_egress_name
@@ -550,15 +565,20 @@ class StarlinkController(app_manager.RyuApp):
                 else:
                     hw_event_type = 'RELAY'
 
-                self.logger.info(
-                    f"🔀 [HANDOVER/{hw_event_type}] "
-                    f"UT1: {self.active_ingress_name}→{ingress_name} | "
-                    f"UT2: {self.active_ingress_ut2_name}→{ingress_ut2_name} | "
-                    f"EGRESS(shared): {self.active_egress_name}→{egress_name}"
-                )
+                if reroute_only:
+                    # Hanya jalur ISL yang berganti: tak ada akuisisi beam,
+                    # jadi tak ada loss transient.
+                    self.logger.info("🔁 [REROUTE] path ISL berubah — pasang ulang flow")
+                else:
+                    self.logger.info(
+                        f"🔀 [HANDOVER/{hw_event_type}] "
+                        f"UT1: {self.active_ingress_name}→{ingress_name} | "
+                        f"UT2: {self.active_ingress_ut2_name}→{ingress_ut2_name} | "
+                        f"EGRESS(shared): {self.active_egress_name}→{egress_name}"
+                    )
 
-                self.handover_transient_until = time.time() + self.TRANSIENT_DURATION
-                self.handover_transient_type  = hw_event_type
+                    self.handover_transient_until = time.time() + self.TRANSIENT_DURATION
+                    self.handover_transient_type  = hw_event_type
 
                 # ── STEP 1 — MAKE: install pipe baru (IN_PORT matching) ──
                 # UT1 pipe: naik bawa {.254, .2}, turun bawa .1

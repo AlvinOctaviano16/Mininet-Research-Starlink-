@@ -59,6 +59,14 @@ for arg in "$@"; do
     fi
 done
 
+# Flag --no-path-reinstall → perilaku lama (flow hanya dipasang saat handover).
+for arg in "$@"; do
+    if [ "$arg" = "--no-path-reinstall" ]; then
+        export PATH_REINSTALL=0
+        echo "[WATCHDOG] PATH_REINSTALL=0 — flow tidak dipasang ulang saat path berubah."
+    fi
+done
+
 # Log per-sesi: satu file untuk seluruh sesi (semua restart append ke sini).
 mkdir -p logs
 LOGFILE="logs/controller_$(date +%Y%m%d-%H%M%S).log"
