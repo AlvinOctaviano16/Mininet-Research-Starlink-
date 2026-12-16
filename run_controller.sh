@@ -20,6 +20,10 @@
 #   sudo NOISE_FREE=1 bash run_controller.sh      (bila sudoers izinkan env)
 #   sudo bash run_controller.sh --noise-free       (selalu jalan; fallback)
 #
+# PENERAPAN NETEM (sim/satellite-versions): satu proses `tc -batch` per tick
+#   (default tetap cara lama, satu proses `tc` per interface):
+#   sudo bash run_controller.sh --tc-batch         (boleh digabung: --noise-free --tc-batch)
+#
 # LOG PER-SESI (env-1, 12 Jul): seluruh output controller direkam ke
 #   logs/controller_<timestamp>.log (sekaligus tampil di terminal via tee).
 #   Motivasi: run anomali (mis. run-B RTT drift) tak bisa didiagnosis bila log
@@ -32,15 +36,25 @@ RESTART_DELAY=2
 
 # Flag --noise-free → export NOISE_FREE=1 agar diwarisi ryu-manager (child).
 # sudo menghapus env, jadi jalur arg ini fallback yang selalu bekerja.
-if [ "$1" = "--noise-free" ]; then
-    export NOISE_FREE=1
-    echo "[WATCHDOG] ⚠ NOISE_FREE=1 aktif — controller akan nol-kan loss acak (§15.11, diagnostik)."
-fi
+for arg in "$@"; do
+    if [ "$arg" = "--noise-free" ]; then
+        export NOISE_FREE=1
+        echo "[WATCHDOG] ⚠ NOISE_FREE=1 aktif — controller akan nol-kan loss acak (§15.11, diagnostik)."
+    fi
+done
+
+# Flag --tc-batch → TC_MODE=batch (controller.py membaca env ini).
+for arg in "$@"; do
+    if [ "$arg" = "--tc-batch" ]; then
+        export TC_MODE=batch
+        echo "[WATCHDOG] TC_MODE=batch aktif — netem diterapkan lewat satu proses tc -batch per tick."
+    fi
+done
 
 # Log per-sesi: satu file untuk seluruh sesi (semua restart append ke sini).
 mkdir -p logs
 LOGFILE="logs/controller_$(date +%Y%m%d-%H%M%S).log"
-echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0})"
+echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc})"
 
 restart_count=0
 

@@ -18,6 +18,7 @@ import time
 # update_network_graph (Opsi A) — graph & TC ISL terjalin & TC asimetris,
 # lihat CLAUDE.md §6/§10. Ditunda ke Tahap 3+.
 import handover
+import tc_batch   # TC_MODE=batch: satu proses `tc -batch` per tick (sim/satellite-versions)
 
 class StarlinkController(app_manager.RyuApp):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
@@ -100,6 +101,18 @@ class StarlinkController(app_manager.RyuApp):
         # FIX ④: Hysteresis egress
         self.EGRESS_HYSTERESIS_KM = 15.0
         # ─────────────────────────────────────────────────────────────────────
+
+        # ── Cara menerapkan netem tiap tick ──────────────────────────────────
+        # 'proc'  (DEFAULT) = cara lama: satu proses `tc` per interface.
+        # 'batch'           = satu proses `tc -force -batch -` (tc_batch.py).
+        # Perintah netem yang dihasilkan SAMA; hanya cara pengirimannya berbeda.
+        # Aktifkan: `sudo bash run_controller.sh --tc-batch` (sudo menghapus env,
+        # jadi flag itu fallback yang selalu jalan) atau TC_MODE=batch.
+        self.TC_MODE = os.environ.get('TC_MODE', 'proc').strip().lower()
+        if self.TC_MODE not in ('proc', 'batch'):
+            self.logger.warning(f"TC_MODE='{self.TC_MODE}' tidak dikenal — pakai 'proc'.")
+            self.TC_MODE = 'proc'
+        self.logger.info(f"[TC] Mode penerapan netem: {self.TC_MODE}")
 
         self.logger.info("Memuat Data Ephemeris (JSON)...")
         self.ephemeris_data = self.load_ephemeris()
@@ -783,6 +796,16 @@ class StarlinkController(app_manager.RyuApp):
 
     def _run_tc_batch(self, iface_tuples):
         if not iface_tuples:
+            return
+
+        if self.TC_MODE == 'batch':
+            failures = tc_batch.apply(iface_tuples)
+            if failures:
+                for iface, msg in failures[:3]:
+                    self.logger.warning(f"[TC] Gagal set netem pada {iface}: {msg}")
+                self.logger.warning(
+                    f"[TC] {len(failures)} interface gagal di-set. "
+                    f"Pastikan ryu-manager berjalan dengan sudo.")
             return
 
         procs = []
