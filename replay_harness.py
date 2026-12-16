@@ -30,6 +30,7 @@ from datetime import datetime, timezone, timedelta
 import networkx as nx
 
 import constellation
+import sat_versions
 import topology
 import handover
 
@@ -130,7 +131,7 @@ def _verify_trace(trace_path):
 
 
 def run_harness(trace, start_tick=0, num_ticks=None, algo='greedy', seed=42,
-                out_dir='runs', run_id=None):
+                out_dir='runs', run_id=None, isl_model='version'):
     """Jalankan harness, tulis metrics.csv + manifest. → path run_dir.
 
     run_id opsional (untuk test determinisme; default auto dgn timestamp).
@@ -174,12 +175,13 @@ def run_harness(trace, start_tick=0, num_ticks=None, algo='greedy', seed=42,
         for tick in range(start_tick, end):
             snap = json.loads(lines[tick])
 
+            caps = sat_versions.caps_for(snap) if isl_model == 'version' else None
             t0 = time.perf_counter()
-            G = build_topology(snap)
+            G = build_topology(snap, caps=caps)
             solve_ms = (time.perf_counter() - t0) * 1000.0
 
             hp = handover.select_handover_points(
-                snap, G, {'active_egress_name': active_egress_name})
+                snap, G, {'active_egress_name': active_egress_name}, caps=caps)
 
             # ── Graph metrics ──
             n_nodes = len(snap['satellites'])
@@ -264,7 +266,7 @@ def run_harness(trace, start_tick=0, num_ticks=None, algo='greedy', seed=42,
         "start_tick": start_tick,
         "num_ticks": end - start_tick,
         "algo_name": algo,
-        "algo_params": {"max_isl_km": topology.MAX_ISL_DISTANCE_KM, "max_degree": 3},
+        "algo_params": {"max_isl_km": topology.MAX_ISL_DISTANCE_KM, "max_degree": 3, "isl_model": isl_model},
         "seed": seed,
         "git_commit": _git_commit(),
         "started_at": started_at,
@@ -297,6 +299,8 @@ def build_parser():
                    help='Algoritma topologi (default greedy).')
     p.add_argument('--seed', type=int, default=42, metavar='S',
                    help='Seed RNG (default 42; greedy tak pakai, kandidat Tahap 3 pakai).')
+    p.add_argument('--isl-model', default='version', choices=('version', 'uniform'),
+                   help='Batas ISL per versi satelit (default) atau seragam 3.')
     p.add_argument('--out', default='runs', metavar='DIR',
                    help='Direktori output run (default runs/).')
     return p
@@ -306,7 +310,8 @@ def main():
     args = build_parser().parse_args()
     run_dir = run_harness(args.trace, start_tick=args.start_tick,
                           num_ticks=args.num_ticks, algo=args.algo,
-                          seed=args.seed, out_dir=args.out)
+                          seed=args.seed, out_dir=args.out,
+                          isl_model=args.isl_model)
     print(f"[HARNESS] Selesai → {run_dir}")
     print(f"[HARNESS]   {os.path.join(run_dir, 'metrics.csv')}")
     print(f"[HARNESS]   {os.path.join(run_dir, 'manifest.json')}")

@@ -44,3 +44,7 @@ runs/*/*
 
 # Fixtures golden test WAJIB di-commit (dibutuhkan test) — kecualikan dari *.json
 !tests/fixtures/*.json
+
+# Tabel versi satelit (dibutuhkan routing) dan cache CSV/OMM radar
+!satellite_versions.json
+starlink_omm.csv

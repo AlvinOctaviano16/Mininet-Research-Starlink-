@@ -13,14 +13,25 @@ calculate_handover_points — TANPA logging & TANPA flow install/state update
 Golden test menjaga modul ini identik dengan tests/reference_impl.py.
 """
 
+import math
+
 import networkx as nx
 
 # Konstanta di-inline dari controller.__init__ (b.75, b.85).
 MIN_ELEVATION_DEG    = 25.0
 EGRESS_HYSTERESIS_KM = 15.0
+EARTH_RADIUS_KM      = 6371.0
 
 
-def select_handover_points(snapshot, G, state, is_port_alive=None):
+def gw_elevation_deg(trajectory):
+    """Elevasi satelit dilihat dari gateway (bumi bola), dari jarak miring & tinggi."""
+    d = trajectory['distance_gw_km']
+    r = EARTH_RADIUS_KM + trajectory['altitude_km']
+    x = (r * r - EARTH_RADIUS_KM ** 2 - d * d) / (2 * EARTH_RADIUS_KM * d)
+    return math.degrees(math.asin(max(-1.0, min(1.0, x))))
+
+
+def select_handover_points(snapshot, G, state, is_port_alive=None, caps=None):
     """Pilih ingress/egress + path untuk satu tick. → dict.
 
     snapshot      : dict ephemeris (satu tick).
@@ -29,12 +40,26 @@ def select_handover_points(snapshot, G, state, is_port_alive=None):
     is_port_alive : callable(sat_num, port) -> bool; None → semua hidup (offline).
                     Controller memasok cek datapath nyata via dead_ports.
 
+    caps          : {s_id: batas ISL}; None = semua satelit ber-ISL. Satelit
+                    tanpa ISL (batas 0) tidak jadi egress shared; bila jadi
+                    ingress ia melayani bent-pipe (path [ingress]) selama
+                    elevasinya dari GW >= 25 derajat.
+
     Return dict: ingress_ut1, ingress_ut1_elev, ingress_ut2, ingress_ut2_elev,
                  egress, egress_gw_km, path_ut1, path_ut2.
     """
     if is_port_alive is None:
         def is_port_alive(sat_num, port):
             return True
+
+    if caps is not None:
+        alive = is_port_alive
+
+        def is_port_alive(sat_num, port):
+            if port == 2 and caps.get(f's{sat_num}', 3) == 0:
+                return False
+            return alive(sat_num, port)
+        port_gw_alive = alive
 
     # ── LANGKAH 1: Ingress per-UT (elevasi) + egress shared (jarak GW)
     best_ingress_ut1 = best_ingress_ut1_name = None
@@ -95,6 +120,12 @@ def select_handover_points(snapshot, G, state, is_port_alive=None):
     # ── LANGKAH 3: Path Dijkstra ingress→egress (graph satelit) ──
     def _path(ingress, egress):
         """Shortest path ingress→egress. [S] jika sama (bent-pipe)."""
+        if ingress and caps is not None and caps.get(ingress, 3) == 0:
+            traj = snapshot['satellites'][ingress]['trajectory'][0]
+            if (port_gw_alive(int(ingress[1:]), 2)
+                    and gw_elevation_deg(traj) >= MIN_ELEVATION_DEG):
+                return [ingress]
+            return None
         if not ingress or not egress:
             return None
         if ingress == egress:

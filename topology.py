@@ -21,11 +21,12 @@ SPEED_OF_LIGHT_KMS   = 299792.458
 MAX_ISL_DISTANCE_KM  = 2500.0
 
 
-def build_greedy_topology(snapshot, dead_links=frozenset()):
+def build_greedy_topology(snapshot, dead_links=frozenset(), caps=None):
     """Bangun graph ISL greedy dari satu snapshot ephemeris. → nx.Graph.
 
     snapshot   : dict ephemeris (satu tick) — struktur mesh_ephemeris_dynamic.json.
     dead_links : set pasangan (s_id, target_id) yang di-skip (link mati).
+    caps       : {s_id: batas ISL} per versi satelit; None = 3 untuk semua.
 
     Node = s1..sN (SELALU; N dari constellation.py). Edge = 3 tetangga terdekat per satelit
     ≤2500 km, degree-cap 3, weight = delay ms.
@@ -39,20 +40,23 @@ def build_greedy_topology(snapshot, dead_links=frozenset()):
         trajectory = data['trajectory'][0]
 
         isl_distances = trajectory['isl_distance_km']
+        cap = 3 if caps is None else caps.get(s_id, 3)
         valid_neighbours = {}
         for target_id, distance_km in isl_distances.items():
+            if caps is not None and caps.get(target_id, 3) == 0:
+                continue                      # tetangga tanpa terminal laser
             if distance_km <= MAX_ISL_DISTANCE_KM:
                 if ((s_id, target_id) not in dead_links and
                         (target_id, s_id) not in dead_links):
                     valid_neighbours[target_id] = distance_km
 
-        closest_neighbours = sorted(valid_neighbours.items(), key=lambda item: item[1])[:3]
+        closest_neighbours = sorted(valid_neighbours.items(), key=lambda item: item[1])[:cap]
 
         for target_id, distance_km in closest_neighbours:
             # ── FIX ISL 3-LASER CONSTRAINT ───────────────────────
-            if G.degree(s_id) >= 3:
+            if G.degree(s_id) >= cap:
                 break
-            if G.degree(target_id) >= 3:
+            if G.degree(target_id) >= (3 if caps is None else caps.get(target_id, 3)):
                 continue
             # ─────────────────────────────────────────────────────
 

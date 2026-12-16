@@ -19,6 +19,7 @@ import time
 # lihat CLAUDE.md §6/§10. Ditunda ke Tahap 3+.
 import handover
 import constellation as C   # satu sumber jumlah slot & penomoran
+import sat_versions         # batas ISL per versi satelit
 import tc_batch   # TC_MODE=batch: satu proses `tc -batch` per tick (sim/satellite-versions)
 
 class StarlinkController(app_manager.RyuApp):
@@ -114,6 +115,16 @@ class StarlinkController(app_manager.RyuApp):
             self.logger.warning(f"TC_MODE='{self.TC_MODE}' tidak dikenal — pakai 'proc'.")
             self.TC_MODE = 'proc'
         self.logger.info(f"[TC] Mode penerapan netem: {self.TC_MODE}")
+
+        # 'version' (default) = batas ISL per versi satelit (v1.0=0, v1.5/v2=3,
+        # v3=6). 'uniform' = perilaku lama, 3 ISL untuk semua
+        # (`sudo bash run_controller.sh --uniform-isl`).
+        self.ISL_MODEL = os.environ.get('ISL_MODEL', 'version').strip().lower()
+        if self.ISL_MODEL not in ('version', 'uniform'):
+            self.logger.warning(f"ISL_MODEL='{self.ISL_MODEL}' tidak dikenal — pakai 'version'.")
+            self.ISL_MODEL = 'version'
+        self.isl_caps = None
+        self.logger.info(f"[ISL] Model ISL: {self.ISL_MODEL}")
 
         self.logger.info("Memuat Data Ephemeris (JSON)...")
         self.ephemeris_data = self.load_ephemeris()
@@ -567,9 +578,13 @@ class StarlinkController(app_manager.RyuApp):
                 # ── ARAH 2 (Bagian 1): Guard path — kirim None jika path
                 # kosong agar antena UT TIDAK diarahkan ke ingress buntu
                 # (mencegah paket bocor ke satelit tak-reachable).
+                # Egress per UT = ujung path-nya. Normalnya sama dengan egress
+                # shared; beda hanya bila ingress tanpa ISL turun langsung (bent-pipe).
+                egress_ut1 = sat_path_ut1[-1] if sat_path_ut1 else egress_sat
+                egress_ut2 = sat_path_ut2[-1] if sat_path_ut2 else egress_sat
                 self._install_antenna_flows_v2(
-                    ingress_sat if sat_path_ut1 else None, egress_sat,
-                    ingress_ut2 if sat_path_ut2 else None, egress_sat)
+                    ingress_sat if sat_path_ut1 else None, egress_ut1,
+                    ingress_ut2 if sat_path_ut2 else None, egress_ut2)
 
                 hub.sleep(0.1)
 
@@ -592,13 +607,13 @@ class StarlinkController(app_manager.RyuApp):
 
                 # ── Update state ─────────────────────────────────────
                 self.active_ingress          = ingress_sat
-                self.active_egress           = egress_sat
+                self.active_egress           = egress_ut1
                 self.active_ingress_name     = ingress_name
                 self.active_egress_name      = egress_name
                 self.active_path             = sat_path_ut1 or []
                 self.active_ingress_ut2      = ingress_ut2
                 self.active_ingress_ut2_name = ingress_ut2_name
-                self.active_egress_ut2       = egress_sat        # SHARED
+                self.active_egress_ut2       = egress_ut2
                 self.active_egress_ut2_name  = egress_name       # SHARED
                 self.active_path_ut2         = sat_path_ut2 or []
                 self.active_routing_mode     = routing_mode
@@ -896,6 +911,10 @@ class StarlinkController(app_manager.RyuApp):
                 f"sisa {remaining_ms:.0f}ms — loss spike diinjeksi"
             )
 
+        caps = (sat_versions.caps_for(self.ephemeris_data)
+                if self.ISL_MODEL == 'version' else None)
+        self.isl_caps = caps
+
         for s_id, data in self.ephemeris_data['satellites'].items():
             trajectory = data['trajectory'][self.current_step_index]
             sat_num    = int(s_id[1:])
@@ -965,23 +984,26 @@ class StarlinkController(app_manager.RyuApp):
             # ────────────────────────────────────────────────────────────
 
             isl_distances    = trajectory['isl_distance_km']
+            cap = 3 if caps is None else caps.get(s_id, 3)
             valid_neighbours = {}
             for target_id, distance_km in isl_distances.items():
+                if caps is not None and caps.get(target_id, 3) == 0:
+                    continue                  # tetangga tanpa terminal laser
                 if distance_km <= self.max_isl_distance_km:
                     if ((s_id, target_id) not in self.dead_links and
                             (target_id, s_id) not in self.dead_links):
                         valid_neighbours[target_id] = distance_km
 
-            closest_neighbours = sorted(valid_neighbours.items(), key=lambda item: item[1])[:3]
+            closest_neighbours = sorted(valid_neighbours.items(), key=lambda item: item[1])[:cap]
 
             for target_id, distance_km in closest_neighbours:
                 # ── FIX ISL 3-LASER CONSTRAINT ───────────────────────
                 # Setiap satelit punya TEPAT 3 laser ISL. Graph kini
                 # HANYA berisi satelit, jadi degree biasa sudah tepat
                 # menghitung jumlah laser ISL yang terpakai.
-                if self.G.degree(s_id) >= 3:
+                if self.G.degree(s_id) >= cap:
                     break
-                if self.G.degree(target_id) >= 3:
+                if self.G.degree(target_id) >= (3 if caps is None else caps.get(target_id, 3)):
                     continue
                 # ─────────────────────────────────────────────────────
 
@@ -1032,7 +1054,8 @@ class StarlinkController(app_manager.RyuApp):
         result = handover.select_handover_points(
             self.ephemeris_data, self.G,
             {'active_egress_name': self.active_egress_name},
-            is_port_alive=lambda sat_num, port: (sat_num, port) not in self.dead_ports)
+            is_port_alive=lambda sat_num, port: (sat_num, port) not in self.dead_ports,
+            caps=self.isl_caps)
 
         best_ingress_ut1 = result['ingress_ut1']
         best_ingress_ut2 = result['ingress_ut2']

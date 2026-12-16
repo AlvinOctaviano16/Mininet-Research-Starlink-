@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone, timedelta
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import sys
 import time
 
 import constellation
+import sat_versions
 
 SLOT_STATE_FILE = "slot_assignment_state.json"
 SESSION_FILE    = "radar_session.json"   # token sesi radar (§15.10)
@@ -112,6 +114,19 @@ def _write_trace_manifest(record_path, recorded_start, recorded_end,
     return manifest_path, sha, num_ticks
 
 
+OMM_FILE = 'starlink_omm.csv'   # cache CSV/OMM CelesTrak
+
+
+def load_omm(path, ts):
+    """File CSV/OMM → list EarthSatellite. Gagal keras bila bukan CSV OMM."""
+    from skyfield.api import EarthSatellite
+    with open(path, newline='') as f:
+        rows = list(csv.DictReader(f))
+    if not rows or 'OBJECT_NAME' not in rows[0]:
+        raise ValueError(f'{path} bukan CSV OMM')
+    return [EarthSatellite.from_omm(ts, row) for row in rows]
+
+
 def run_live_tracker(record_path=None, duration=None):
     # Lazy-import Skyfield: hanya mode live yang butuh. Replay/harness offline
     # tidak menyentuh Skyfield sama sekali (§13.4). Semantik live tidak berubah.
@@ -119,7 +134,8 @@ def run_live_tracker(record_path=None, duration=None):
 
     print("Mendownload Data TLE Starlink terbaru dari CelesTrak...")
     ts = load.timescale()
-    url = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle'
+    # CSV/OMM, bukan TLE: format TLE tidak memuat nomor katalog >= 100000.
+    url = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=csv'
 
     # ── Masalah 3 FIX: Re-download TLE tiap 2 jam ────────────────
     # TLE menjadi basi seiring waktu (posisi melenceng dari realita).
@@ -127,16 +143,32 @@ def run_live_tracker(record_path=None, duration=None):
     TLE_REFRESH_SEC = 2 * 3600   # 2 jam
 
     def _download_tle(force=False):
-        # force=False → pakai cache lokal jika ada (hindari rate-limit 403).
-        # force=True  → paksa download baru (dipakai saat refresh 2 jam).
+        # Unduh bila dipaksa, cache belum ada, atau cache lebih tua dari
+        # TLE_REFRESH_SEC. Gagal unduh (mis. 403 rate-limit) → pakai cache.
+        downloaded = False
+        stale = (not os.path.exists(OMM_FILE)
+                 or time.time() - os.path.getmtime(OMM_FILE) > TLE_REFRESH_SEC)
+        if force or stale:
+            try:
+                load.download(url, filename=OMM_FILE)
+                downloaded = True
+            except Exception as e:
+                print(f"Gagal mengunduh data orbit: {e}")
         try:
-            sats = load.tle_file(url, reload=force)
-            print(f"Berhasil memuat {len(sats)} satelit Starlink"
-                  f"{' (cache lokal)' if not force else ' (download baru)'}.\n")
-            return sats, time.time()
+            sats = load_omm(OMM_FILE, ts)
         except Exception as e:
-            print(f"Gagal memuat data TLE: {e}")
+            print(f"Gagal memuat {OMM_FILE}: {e}")
             return None, 0.0
+        age_h = (time.time() - os.path.getmtime(OMM_FILE)) / 3600
+        print(f"Berhasil memuat {len(sats)} satelit Starlink "
+              f"({'download baru' if downloaded else 'cache lokal'}, umur {age_h:.1f} jam).\n")
+        try:
+            n = sat_versions.update_table(OMM_FILE)
+            if n:
+                print(f"[VERSI] {n} satelit baru/berubah di satellite_versions.json")
+        except Exception as e:
+            print(f"[VERSI] tabel tidak diperbarui: {e}")
+        return sats, time.time()
 
     # Startup: pakai cache dulu (force=False). Kalau belum ada cache,
     # Skyfield otomatis download sekali.

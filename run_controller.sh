@@ -51,10 +51,18 @@ for arg in "$@"; do
     fi
 done
 
+# Flag --uniform-isl → ISL_MODEL=uniform (3 ISL untuk semua, perilaku lama).
+for arg in "$@"; do
+    if [ "$arg" = "--uniform-isl" ]; then
+        export ISL_MODEL=uniform
+        echo "[WATCHDOG] ISL_MODEL=uniform — versi satelit diabaikan."
+    fi
+done
+
 # Log per-sesi: satu file untuk seluruh sesi (semua restart append ke sini).
 mkdir -p logs
 LOGFILE="logs/controller_$(date +%Y%m%d-%H%M%S).log"
-echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc})"
+echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version})"
 
 restart_count=0
 
