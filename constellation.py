@@ -14,7 +14,7 @@ Semua fungsi menerima n opsional (default N_SAT saat dipanggil) agar bisa diuji.
 Tanpa dependensi (dipakai juga oleh Mininet dan Ryu).
 """
 
-N_SAT = 15
+N_SAT = 40
 
 # Ukuran asal. Pada ukuran ini model transient RELAY mempertahankan pencocokan
 # nama lama apa adanya, agar hasil tetap sebanding dengan eksperimen lama.

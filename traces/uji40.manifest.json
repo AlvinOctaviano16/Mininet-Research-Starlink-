@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "type": "trace",
+  "trace_file": "uji40.jsonl",
+  "sha256": "83682d9d1f173626a4de5ea2dce27011a09e89b7aafd907ad81ed525ce6e8e1d",
+  "num_ticks": 300,
+  "tick_interval_s": 1,
+  "recorded_start": "2026-12-17T00:34:47+08:00",
+  "recorded_end": "2026-12-17T00:39:55+08:00",
+  "recorder_git_commit": "6bccb4e2d853a3d0facc5a268c0a57c1165a4e95",
+  "tle_source": "CelesTrak starlink group",
+  "tle_fetched_at": null,
+  "ground": {
+    "ut1": [
+      -5.548,
+      120.196
+    ],
+    "ut2": [
+      -4.013778,
+      119.622667
+    ],
+    "gw": [
+      -5.172707,
+      119.433159
+    ]
+  },
+  "constants": {
+    "min_elevation_deg": 25.0,
+    "slots": 40,
+    "preemption_margin_deg": 15.0,
+    "altitude_km": [
+      400,
+      700
+    ]
+  },
+  "notes": ""
+}

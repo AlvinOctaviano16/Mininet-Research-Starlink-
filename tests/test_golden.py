@@ -19,6 +19,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)    # topology.py, handover.py
 sys.path.insert(0, HERE)    # reference_impl.py
 
+import constellation       # noqa: E402
+constellation.N_SAT = 15   # fixture & reference_impl beku berukuran 15 slot
 import topology            # noqa: E402
 import handover            # noqa: E402
 import reference_impl as ref  # noqa: E402

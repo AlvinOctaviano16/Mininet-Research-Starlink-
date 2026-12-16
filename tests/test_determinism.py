@@ -15,6 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
+import constellation         # noqa: E402
+constellation.N_SAT = 15     # trace smoke berukuran 15 slot
 import replay_harness as rh  # noqa: E402
 
 TRACE = os.path.join(ROOT, 'traces', 'smoke.jsonl')
