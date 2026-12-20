@@ -1,6 +1,6 @@
 from ryu.base import app_manager
 from ryu.controller import ofp_event
-from ryu.controller.handler import CONFIG_DISPATCHER, MAIN_DISPATCHER, set_ev_cls
+from ryu.controller.handler import CONFIG_DISPATCHER, MAIN_DISPATCHER, DEAD_DISPATCHER, set_ev_cls
 from ryu.ofproto import ofproto_v1_3
 from ryu.lib import hub
 from ryu.topology import event, switches
@@ -37,7 +37,12 @@ class StarlinkController(app_manager.RyuApp):
         self.G = nx.Graph()
         # DeadSwitch
         self.dead_links = set()
-        self.switch_health = {}
+        # Heartbeat: dpid → jumlah echo berturut-turut yang belum dibalas, dan
+        # dpid → datapath yang TCP-nya masih tersambung (termasuk yang divonis
+        # tak responsif, agar bisa dipulihkan).
+        self.missed_echo = {}
+        self.connected = {}
+        self.MAX_MISSED_ECHO = 5      # × interval 2 s
         self.heartbeat_thread = hub.spawn(self._monitor_heartbeat)
         # DeadPort
         self.dead_ports = set()
@@ -167,18 +172,40 @@ class StarlinkController(app_manager.RyuApp):
     @set_ev_cls(ofp_event.EventOFPEchoReply, MAIN_DISPATCHER)
     def echo_reply_handler(self, ev):
         """Telinga untuk menangkap balasan Heartbeat dari satellite"""
-        dpid = ev.msg.datapath.id
-        if dpid in self.switch_health:
-            self.switch_health[dpid] = time.time()
+        datapath = ev.msg.datapath
+        dpid = datapath.id
+        if self.connected.get(dpid) is not datapath:
+            return
+        self.missed_echo[dpid] = 0
+        if dpid not in self.datapaths:
+            self.logger.info(f"✅ [HEARTBEAT] s{dpid} membalas lagi — didaftarkan ulang")
+            self._register_switch(datapath)
+            self.force_handover = True      # pasang ulang flow rute
 
     @set_ev_cls(ofp_event.EventOFPSwitchFeatures, CONFIG_DISPATCHER)
     def switch_features_handler(self, ev):
         """Fungsi dipanggil otomatis setiap s1-s9 terhubung ke controller"""
         datapath = ev.msg.datapath
+        self.connected[datapath.id] = datapath
+        self.missed_echo[datapath.id] = 0
+        self.logger.info(f"Switch Satellites {datapath.id} connected")
+        self._register_switch(datapath)
+
+    @set_ev_cls(ofp_event.EventOFPStateChange, DEAD_DISPATCHER)
+    def switch_disconnect_handler(self, ev):
+        """TCP ke switch benar-benar putus: lupakan switch itu."""
+        datapath = ev.datapath
+        if datapath.id is None or self.connected.get(datapath.id) is not datapath:
+            return
+        self.logger.error(f"💥 [OPENFLOW] Koneksi s{datapath.id} putus")
+        self.connected.pop(datapath.id, None)
+        self.missed_echo.pop(datapath.id, None)
+        self.datapaths.pop(datapath.id, None)
+
+    def _register_switch(self, datapath):
+        """Daftarkan switch dan kembalikan ke keadaan awal (tanpa flow rute)."""
         dpid = datapath.id
         self.datapaths[dpid] = datapath
-        self.switch_health[dpid] = time.time()
-        self.logger.info(f"Switch Satellites {datapath.id} connected")
 
         # ── Q10 FIX: Bersihkan stale flows dari sesi sebelumnya ──────────
         self._clear_flows_on_switch(datapath)
@@ -218,16 +245,10 @@ class StarlinkController(app_manager.RyuApp):
         if src in C.antenna_dpids() or dst in C.antenna_dpids():
             return
 
-        self.logger.warning(f"🚨 [RADAR LLDP] ALERT: Link Laser s{src} <---> s{dst} PUTUS!")
-
-        node_src = f"s{src}"
-        node_dst = f"s{dst}"
-
-        self.dead_links.add((node_src, node_dst))
-        self.dead_links.add((node_dst, node_src))
-        if self.G.has_edge(node_src, node_dst):
-            self.G.remove_edge(node_src, node_dst)
-            self.logger.info(f"🛠️ [SELF-HEALING] Jalur s{src}-s{dst} dicoret dari peta rute.")
+        # LLDP kedaluwarsa juga terjadi bila controller sendiri lambat memproses,
+        # padahal link masih hidup. Link dicoret hanya lewat status port
+        # (port_status_handler), bukan dari sini.
+        self.logger.debug(f"[RADAR LLDP] LLDP s{src} <---> s{dst} kedaluwarsa (diabaikan)")
 
     @set_ev_cls(event.EventLinkAdd, MAIN_DISPATCHER)
     def link_add_handler(self, ev):
@@ -290,39 +311,57 @@ class StarlinkController(app_manager.RyuApp):
                     self.logger.error(f"💥 [RADAR PORT] CRITICAL: Port {port.port_no} pada Satelit s{dp.id} MATI!")
                     self.dead_ports.add((dp.id, port.port_no))
                     self.force_handover = True
+                    self._set_isl_dead(dp.id, port.port_no, True)
             else:
                 if (dp.id, port.port_no) in self.dead_ports:
                     self.logger.info(f"✅ [RADAR PORT] INFO: Port {port.port_no} pada Satelit s{dp.id} HIDUP Kembali!")
                     self.dead_ports.remove((dp.id, port.port_no))
                     self.force_handover = True
+                    self._set_isl_dead(dp.id, port.port_no, False)
+
+    def _set_isl_dead(self, dpid, port_no, dead):
+        """Coret / pulihkan ISL yang memakai port ini (port antena diabaikan)."""
+        target = port_no - C.isl_port(0)
+        if not C.is_sat(target) or target == dpid:
+            return
+        a, b = f"s{dpid}", f"s{target}"
+        if not dead:
+            # Ujung seberang masih down → link tetap mati.
+            if (target, C.isl_port(dpid)) not in self.dead_ports:
+                self.dead_links.difference_update({(a, b), (b, a)})
+            return
+        self.dead_links.update({(a, b), (b, a)})
+        if self.G.has_edge(a, b):
+            self.G.remove_edge(a, b)
+        self.logger.info(f"🛠️ [SELF-HEALING] Jalur {a}-{b} dicoret dari peta rute.")
 
     def _monitor_heartbeat(self):
         """Loop latar belakang untuk mengirimkan Echo Request"""
         hub.sleep(10)
-
-        for dpid in self.switch_health:
-            self.switch_health[dpid] = time.time()
-
         while True:
             hub.sleep(2)
+            self._heartbeat_step()
 
-            for dpid, datapath in list(self.datapaths.items()):
-                if dpid in self.switch_health:
-                    if time.time() - self.switch_health[dpid] > 6.0:
-                        self.logger.error(f"💥 [RADAR LLDP] CRITICAL: Satelit s{dpid} MATI TOTAL (Heartbeat Timeout)!")
-                        if dpid in self.datapaths:
-                            del self.datapaths[dpid]
-                        if dpid in self.switch_health:
-                            del self.switch_health[dpid]
+    def _heartbeat_step(self):
+        """Satu putaran heartbeat.
 
-                        node_name = f"s{dpid}"
-                        if self.G.has_node(node_name):
-                            self.G.remove_node(node_name)
-                        continue
+        Yang dihitung adalah echo berturut-turut tanpa balasan, bukan selisih
+        jam: bila controller sendiri macet, hitungan hanya naik satu per
+        putaran, sehingga switch tidak divonis mati serentak.
+        """
+        for dpid, datapath in list(self.connected.items()):
+            if (self.missed_echo.get(dpid, 0) >= self.MAX_MISSED_ECHO
+                    and dpid in self.datapaths):
+                self.logger.error(
+                    f"💥 [HEARTBEAT] s{dpid} tidak membalas "
+                    f"{self.MAX_MISSED_ECHO} echo berturut-turut")
+                del self.datapaths[dpid]
+                if self.G.has_node(f"s{dpid}"):
+                    self.G.remove_node(f"s{dpid}")
 
-                parser = datapath.ofproto_parser
-                req = parser.OFPEchoRequest(datapath, data=b'Ryu_Heartbeat')
-                datapath.send_msg(req)
+            self.missed_echo[dpid] = self.missed_echo.get(dpid, 0) + 1
+            parser = datapath.ofproto_parser
+            datapath.send_msg(parser.OFPEchoRequest(datapath, data=b'Ryu_Heartbeat'))
 
     # ── QCS1 FIX [SIGNATURE BERUBAH] ─────────────────────────────────────────
     # SEBELUM: write_state(self, ingress, egress, best_path)
