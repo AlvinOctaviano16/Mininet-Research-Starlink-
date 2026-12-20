@@ -67,10 +67,19 @@ for arg in "$@"; do
     fi
 done
 
+# Flag --no-handover-loss → tanpa loss 6% saat handover geometri (dipakai
+# bersama jadwal15.py yang menyuntik gangguan slot 15 detik).
+for arg in "$@"; do
+    if [ "$arg" = "--no-handover-loss" ]; then
+        export HANDOVER_LOSS=0
+        echo "[WATCHDOG] HANDOVER_LOSS=0 — loss transient handover dimatikan."
+    fi
+done
+
 # Log per-sesi: satu file untuk seluruh sesi (semua restart append ke sini).
 mkdir -p logs
 LOGFILE="logs/controller_$(date +%Y%m%d-%H%M%S).log"
-echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version})"
+echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version}, HANDOVER_LOSS=${HANDOVER_LOSS:-1})"
 
 restart_count=0
 

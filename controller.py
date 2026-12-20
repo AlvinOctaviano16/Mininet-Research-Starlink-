@@ -97,6 +97,12 @@ class StarlinkController(app_manager.RyuApp):
                 "§15.11). delay & bw TETAP. Hasil TIDAK realistis — JANGAN "
                 "dipakai sebagai klaim performa algoritma resmi. ⚠⚠⚠")
 
+        # Loss buatan saat handover geometri bisa dimatikan bila gangguan slot
+        # 15 detik disuntik jadwal15.py (`--no-handover-loss`). Default: aktif.
+        if os.environ.get('HANDOVER_LOSS', '1').strip() == '0':
+            self.TRANSIENT_LOSS_ADD = 0.0
+            self.logger.info("[HANDOVER] loss transient dimatikan (HANDOVER_LOSS=0)")
+
         # FIX ①: Durasi transient 3.0s
         self.TRANSIENT_DURATION  = 3.0
 
@@ -924,7 +930,7 @@ class StarlinkController(app_manager.RyuApp):
         is_transient = now < self.handover_transient_until
         hw_type = self.handover_transient_type if is_transient else None
 
-        if is_transient:
+        if is_transient and self.TRANSIENT_LOSS_ADD > 0:
             remaining_ms = (self.handover_transient_until - now) * 1000
             self.logger.info(
                 f"⚡ [TRANSIENT] Beam acquisition aktif ({hw_type}), "
