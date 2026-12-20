@@ -25,13 +25,15 @@
 
     // ── Ground Positions ─────────────────────────────────────────
     const userLat    = -5.548,     userLon    = 120.196;      // UT1 Bulukumba (relokasi dari Makassar)
-    const gatewayLat = -5.172707,  gatewayLon = 119.433159;
+    const gatewayLat = -5.172707,  gatewayLon = 119.433159;   // Ground station Makassar
+    const popLat     = -7.2575,    popLon     = 112.7521;     // PoP Surabaya (titik kota)
     // UT2 Pare-Pare (~130km utara Makassar)
     const user2Lat   = -4.013778,  user2Lon   = 119.622667;
 
     const userPos    = Cesium.Cartesian3.fromDegrees(userLon,    userLat,    0);
     const gatewayPos = Cesium.Cartesian3.fromDegrees(gatewayLon, gatewayLat, 0);
     const user2Pos   = Cesium.Cartesian3.fromDegrees(user2Lon,   user2Lat,   0);
+    const popPos     = Cesium.Cartesian3.fromDegrees(popLon,     popLat,     0);
 
     // ── Camera ───────────────────────────────────────────────────
     const SULAWESI_CENTER = Cesium.Cartesian3.fromDegrees(119.46, -5.20, 0);
@@ -66,6 +68,23 @@
         id: 'user_terminal_2',
         position: user2Pos,
         point: { pixelSize: 10, color: Cesium.Color.fromCssColorString('#44ddff'),outlineColor: Cesium.Color.BLACK, outlineWidth: 2 }
+    });
+    // ── PoP + fiber darat GS → PoP ───────────────────────────────
+    viewer.entities.add({
+        id: 'pop',
+        position: popPos,
+        point: { pixelSize: 10, color: Cesium.Color.WHITE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 }
+    });
+    viewer.entities.add({
+        id: 'fiber_gs_pop',
+        polyline: {
+            positions: [gatewayPos, popPos],
+            width: 2.0,
+            material: new Cesium.PolylineDashMaterialProperty({
+                color: Cesium.Color.WHITE.withAlpha(0.6), dashLength: 14.0
+            }),
+            clampToGround: true
+        }
     });
     // ── State ────────────────────────────────────────────────────
     let satelliteEntities = [];

@@ -4,9 +4,10 @@ function updateHtmlLabels(sats) {
 
         // Update ground labels (User & Gateway)
         const groundEntries = [
-            { id: 'user_terminal',   text: 'UT1 · Bulukumba', cls: 'user',    pos: userPos,    offsetY: 16 },
-            { id: 'gateway',         text: 'Gateway',         cls: 'gateway', pos: gatewayPos, offsetY: 16 },
-            { id: 'user_terminal_2', text: 'UT2 · Pare-Pare', cls: 'user2',   pos: user2Pos,   offsetY: 16 }
+            { id: 'user_terminal',   text: 'Dish1 · Bulukumba', cls: 'user',    pos: userPos,    offsetY: 16 },
+            { id: 'gateway',         text: 'GS · Makassar',   cls: 'gateway', pos: gatewayPos, offsetY: 16 },
+            { id: 'pop',             text: 'PoP · Surabaya',  cls: 'gateway', pos: popPos,     offsetY: 16 },
+            { id: 'user_terminal_2', text: 'Dish2 · Pare-Pare', cls: 'user2',   pos: user2Pos,   offsetY: 16 }
         ];
         for (const g of groundEntries) {
             const screenPos = Cesium.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, g.pos);
@@ -41,9 +42,9 @@ function updateHtmlLabels(sats) {
 
             let cls = 'sat-label';
             let role = '';
-            if (isIngress)         { cls += ' ingress';     role = 'IN·UT1'; }
+            if (isIngress)         { cls += ' ingress';     role = 'IN·DISH1'; }
             else if (isEgress)     { cls += ' egress';      role = 'EGRESS'; }
-            else if (isIngressUt2) { cls += ' ingress-ut2'; role = 'IN·UT2'; }
+            else if (isIngressUt2) { cls += ' ingress-ut2'; role = 'IN·DISH2'; }
             else if (isRelay)      { cls += ' relay';       role = 'RELAY';  }
 
             const elId = 'html-label-' + s_id;

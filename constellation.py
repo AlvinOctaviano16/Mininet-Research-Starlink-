@@ -22,6 +22,12 @@ LEGACY_N_SAT = 15
 
 PORT_UT1, PORT_GW, PORT_UT2 = 1, 2, 3      # port sisi satelit ke antena
 
+# Delay satu arah (ms) fiber ground station Makassar → PoP Surabaya, dipasang
+# topo.py di link host 'pop'. ASUMSI: jarak lurus ~770 km / ~204 km/ms = 3,8 ms;
+# rute fiber asli kemungkinan lebih panjang. Dipakai juga jadwal15.py dan
+# healthcheck_run.py supaya RTT tidak dihitung dua kali.
+POP_DELAY_MS = 4.0
+
 
 def _n(n):
     return N_SAT if n is None else n

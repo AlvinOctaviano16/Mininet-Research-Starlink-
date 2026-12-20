@@ -104,6 +104,14 @@ async function fetchAPI() {
                         ? `${deadLinks.length / 2} link putus`
                         : 'Semua normal';
 
+                // Judul panel per dish, dengan profil FOV bila aktif
+                for (const [n, place] of [['1', 'Bulukumba'], ['2', 'Pare-Pare']]) {
+                    const profil = (stateData.dish || {})['ut' + n];
+                    document.getElementById('ut' + n + '-title').textContent =
+                        `▸ Dish${n} · ${place}` +
+                        (profil && profil !== 'off' ? ` · FOV ${profil}` : '');
+                }
+
                 // ── Routing per-terminal (UT1 & UT2 dipisah) ──────
                 fillUT('ut1', ingressId, activeRoute, sats);
                 fillUT('ut2', ingressUt2Id, activeRouteUt2, sats);

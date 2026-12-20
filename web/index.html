@@ -59,7 +59,7 @@
                     <div class="const-stat"><span class="cs-label">Satelit Terlihat</span><span class="cs-value" id="cs-active">—</span></div>
                     <div class="const-stat"><span class="cs-label">Relay Aktif</span><span class="cs-value yellow" id="cs-relay">—</span></div>
                     <div class="const-stat"><span class="cs-label">ISL Link Aktif</span><span class="cs-value cyan" id="cs-isl">—</span></div>
-                    <div class="const-stat"><span class="cs-label">Hops UT1 / UT2</span><span class="cs-value" id="cs-hops">—</span></div>
+                    <div class="const-stat"><span class="cs-label">Hops Dish1 / Dish2</span><span class="cs-value" id="cs-hops">—</span></div>
                 </div>
             </div>
 
@@ -80,14 +80,14 @@
         </h3>
         <div class="panel-body">
             <div class="ut-block ut1">
-                <div class="ut-title">▸ UT1 · Bulukumba</div>
+                <div class="ut-title" id="ut1-title">▸ Dish1 · Bulukumba</div>
                 <div class="ut-row"><span class="ut-k">Ingress</span><span class="ut-v" id="ut1-ingress">—</span></div>
                 <div class="ut-row"><span class="ut-k">Mode</span><span class="ut-v" id="ut1-mode">—</span></div>
                 <div class="ut-row"><span class="ut-k">Path</span><span class="ut-v" id="ut1-path">—</span></div>
                 <div class="ut-row"><span class="ut-k">Delay ISL</span><span class="ut-v" id="ut1-delay">—</span></div>
             </div>
             <div class="ut-block ut2">
-                <div class="ut-title">▸ UT2 · Pare-Pare</div>
+                <div class="ut-title" id="ut2-title">▸ Dish2 · Pare-Pare</div>
                 <div class="ut-row"><span class="ut-k">Ingress</span><span class="ut-v" id="ut2-ingress">—</span></div>
                 <div class="ut-row"><span class="ut-k">Mode</span><span class="ut-v" id="ut2-mode">—</span></div>
                 <div class="ut-row"><span class="ut-k">Path</span><span class="ut-v" id="ut2-path">—</span></div>
@@ -124,15 +124,15 @@
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:linear-gradient(to right,#00ff88,#ff2222);"></div>
-            <span>Sinyal User Terminal</span>
+            <span>Sinyal Dish1</span>
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:linear-gradient(to right,#ff8800,#ff2222);"></div>
-            <span>Sinyal Gateway</span>
+            <span>Sinyal Ground Station</span>
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:linear-gradient(to right,#44ddff,#ff2222);"></div>
-            <span>Sinyal User Terminal 2 (Pare-Pare)</span>
+            <span>Sinyal Dish2 (Pare-Pare)</span>
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:#ffee00;height:3px;box-shadow:0 0 4px #ffee00;"></div>
@@ -140,7 +140,7 @@
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:#44ddff;height:3px;box-shadow:0 0 4px #44ddff;"></div>
-            <span>Rute ISL UT2 (Dynamic)</span>
+            <span>Rute ISL Dish2 (Dynamic)</span>
         </div>
         <div class="legend-item">
             <div class="legend-line" style="background:rgba(68,170,255,0.55);height:2px;"></div>
@@ -175,11 +175,11 @@
         <div class="panel-body">
             <div class="dc-legend">
                 <div class="dc-leg-item">
-                    <span class="dc-leg-line" style="background:#ffee00;"></span>UT1
+                    <span class="dc-leg-line" style="background:#ffee00;"></span>Dish1
                     <span class="dc-leg-val" id="dc-ut1" style="color:#ffee00;">— ms</span>
                 </div>
                 <div class="dc-leg-item">
-                    <span class="dc-leg-line" style="background:#44ddff;"></span>UT2
+                    <span class="dc-leg-line" style="background:#44ddff;"></span>Dish2
                     <span class="dc-leg-val" id="dc-ut2" style="color:#44ddff;">— ms</span>
                 </div>
             </div>
@@ -229,7 +229,7 @@
         <div class="ht-grid">
             <span class="ht-k">Elevasi</span>      <span class="ht-v" id="ht-elev">—</span>
             <span class="ht-k">Altitude</span>     <span class="ht-v" id="ht-alt">—</span>
-            <span class="ht-k">Jarak UT1</span>    <span class="ht-v" id="ht-dist-user">—</span>
+            <span class="ht-k">Jarak Dish1</span>    <span class="ht-v" id="ht-dist-user">—</span>
             <span class="ht-k">Jarak GW</span>     <span class="ht-v" id="ht-dist-gw">—</span>
             <span class="ht-k">ISL Aktif</span>    <span class="ht-v" id="ht-isl">—</span>
         </div>

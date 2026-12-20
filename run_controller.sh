@@ -76,10 +76,23 @@ for arg in "$@"; do
     fi
 done
 
+# Flag --dish=NAMA (kedua dish), --dish1=, --dish2=, --dish-az=, --dish-tilt=
+# → batas bidang pandang untuk pemilihan ingress (dish.py). Default: off.
+# Nama: off, v4, mini, actuated, hp.
+for arg in "$@"; do
+    case "$arg" in
+        --dish=*)      export DISH="${arg#*=}" ;;
+        --dish1=*)     export DISH1="${arg#*=}" ;;
+        --dish2=*)     export DISH2="${arg#*=}" ;;
+        --dish-az=*)   export DISH_AZIMUTH="${arg#*=}" ;;
+        --dish-tilt=*) export DISH_TILT="${arg#*=}" ;;
+    esac
+done
+
 # Log per-sesi: satu file untuk seluruh sesi (semua restart append ke sini).
 mkdir -p logs
 LOGFILE="logs/controller_$(date +%Y%m%d-%H%M%S).log"
-echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version}, HANDOVER_LOSS=${HANDOVER_LOSS:-1})"
+echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version}, HANDOVER_LOSS=${HANDOVER_LOSS:-1}, DISH=${DISH:-off}, DISH1=${DISH1:--}, DISH2=${DISH2:--})"
 
 restart_count=0
 

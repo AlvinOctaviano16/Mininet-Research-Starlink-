@@ -799,9 +799,9 @@ else:
         print("        py exec(open('tests/test_runner.py').read(), {**globals(), 'net': net})")
         raise SystemExit(1)
 
-    _user    = _net_ref.get('user')
-    _user2   = _net_ref.get('user2')
-    _gateway = _net_ref.get('gateway')
+    _user    = _net_ref.get('dish1')
+    _user2   = _net_ref.get('dish2')
+    _gateway = _net_ref.get('pop')
 
     cleanup(_user, _gateway)
     _user2.cmd('pkill -9 -f iperf3 2>/dev/null')

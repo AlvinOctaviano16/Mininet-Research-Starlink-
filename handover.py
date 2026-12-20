@@ -31,7 +31,8 @@ def gw_elevation_deg(trajectory):
     return math.degrees(math.asin(max(-1.0, min(1.0, x))))
 
 
-def select_handover_points(snapshot, G, state, is_port_alive=None, caps=None):
+def select_handover_points(snapshot, G, state, is_port_alive=None, caps=None,
+                           dish_ok=None):
     """Pilih ingress/egress + path untuk satu tick. → dict.
 
     snapshot      : dict ephemeris (satu tick).
@@ -44,6 +45,10 @@ def select_handover_points(snapshot, G, state, is_port_alive=None, caps=None):
                     tanpa ISL (batas 0) tidak jadi egress shared; bila jadi
                     ingress ia melayani bent-pipe (path [ingress]) selama
                     elevasinya dari GW >= 25 derajat.
+
+    dish_ok       : callable(n, trajectory) -> bool dari dish.py; satelit di luar
+                    bidang pandang dish ke-n tidak jadi ingress. None = tanpa
+                    batas. Egress (ground station) tidak terpengaruh.
 
     Return dict: ingress_ut1, ingress_ut1_elev, ingress_ut2, ingress_ut2_elev,
                  egress, egress_gw_km, path_ut1, path_ut2.
@@ -77,7 +82,8 @@ def select_handover_points(snapshot, G, state, is_port_alive=None, caps=None):
         # Ingress UT1: elevasi tertinggi dari Makassar (port 1 hidup)
         if is_port_alive(sat_num, 1):
             elev = trajectory['elevation_deg']
-            if elev > highest_elev_ut1 and elev >= MIN_ELEVATION_DEG:
+            if (elev > highest_elev_ut1 and elev >= MIN_ELEVATION_DEG
+                    and (dish_ok is None or dish_ok(1, trajectory))):
                 highest_elev_ut1      = elev
                 best_ingress_ut1      = s_id
                 best_ingress_ut1_name = sat_name
@@ -85,7 +91,8 @@ def select_handover_points(snapshot, G, state, is_port_alive=None, caps=None):
         # Ingress UT2: elevasi tertinggi dari Pare-Pare (port 3 hidup)
         if is_port_alive(sat_num, 3):
             elev_ut2 = trajectory.get('elevation_ut2_deg', 0)
-            if elev_ut2 > highest_elev_ut2 and elev_ut2 >= MIN_ELEVATION_DEG:
+            if (elev_ut2 > highest_elev_ut2 and elev_ut2 >= MIN_ELEVATION_DEG
+                    and (dish_ok is None or dish_ok(2, trajectory))):
                 highest_elev_ut2      = elev_ut2
                 best_ingress_ut2      = s_id
                 best_ingress_ut2_name = sat_name

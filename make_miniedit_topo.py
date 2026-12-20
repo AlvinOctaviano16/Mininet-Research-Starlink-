@@ -30,9 +30,9 @@ OUT_DEFAULT = "starlink.mn"
 SAT_CX, SAT_CY, SAT_R = 780, 360, 300          # lingkaran 15 satelit
 ANT_Y, HOST_Y = 760, 880                        # baris antena & host di bawah
 ANT_X = {"s16": 300, "s17": 780, "s18": 1260}   # UT1 / GW / UT2
-HOST_POS = {"user": (300, HOST_Y),              # UT1 Bulukumba
-            "gateway": (780, HOST_Y),           # Ground Station Makassar
-            "user2": (1260, HOST_Y)}            # UT2 Pare-Pare
+HOST_POS = {"dish1": (300, HOST_Y),             # Dish 1 Bulukumba
+            "pop": (780, HOST_Y),               # PoP Surabaya (di belakang GS)
+            "dish2": (1260, HOST_Y)}            # Dish 2 Pare-Pare
 CTRL_POS = (90, 90)                             # Ryu c0
 
 

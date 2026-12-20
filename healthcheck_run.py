@@ -33,6 +33,7 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import constellation as C
 import find_tick
 
 C_KMS = 299792.458
@@ -110,9 +111,9 @@ def _measured_by_tick(ping_path, e2t):
     return {tk: statistics.mean(v) for tk, v in buckets.items()}
 
 
-def _predicted_rtt(snap, path):
+def _predicted_rtt(snap, path, pop_delay_ms=0.0):
     """RTT propagasi (ms) dari geometri. path[0]=ingress, path[-1]=egress.
-    None bila satelit/jarak tak lengkap."""
+    Ditambah fiber GS-PoP pergi pulang. None bila satelit/jarak tak lengkap."""
     sats = snap['satellites']
     ingress, egress = path[0], path[-1]
     if ingress not in sats or egress not in sats:
@@ -127,10 +128,11 @@ def _predicted_rtt(snap, path):
         if d is None:
             return None
         isl_sum += d
-    return 2.0 * (du + isl_sum + dg) / C_KMS * 1000.0
+    return 2.0 * (du + isl_sum + dg) / C_KMS * 1000.0 + 2.0 * pop_delay_ms
 
 
-def check_scenario(run_dir, suffix, lines, ts_index, med_thresh, spread_thresh, mismatch_frac):
+def check_scenario(run_dir, suffix, lines, ts_index, med_thresh, spread_thresh, mismatch_frac,
+                   pop_delay_ms=C.POP_DELAY_MS):
     scen_dir = os.path.join(run_dir, 'udp')
     timeline = _load_timeline(os.path.join(scen_dir, f'tick_timeline_{suffix}.csv'))
     if not timeline:
@@ -155,7 +157,7 @@ def check_scenario(run_dir, suffix, lines, ts_index, med_thresh, spread_thresh, 
         path = route_at(tk)
         if not path or tk >= len(lines):
             continue
-        pred = _predicted_rtt(json.loads(lines[tk]), path)
+        pred = _predicted_rtt(json.loads(lines[tk]), path, pop_delay_ms)
         if pred is None:
             continue
         resid = measured[tk] - pred
@@ -236,6 +238,9 @@ def main():
     ap.add_argument('--mismatch-frac', type=float, default=0.05,
                     help='fraksi tick "lebih cepat dari rute" di atas ini → FORWARDING '
                          'MISMATCH (default 0.05 = 5%%)')
+    ap.add_argument('--pop-delay-ms', type=float, default=C.POP_DELAY_MS,
+                    help='delay satu arah fiber GS-PoP saat run; pakai 0 untuk run lama '
+                         '(sebelum PoP dipisah)')
     args = ap.parse_args()
 
     run_dir = os.path.join(args.results_base, args.run)
@@ -262,7 +267,8 @@ def main():
     any_checked = False
     for suffix in UDP_SCENARIOS:
         res = check_scenario(run_dir, suffix, lines, ts_index,
-                             args.median_thresh, args.spread_thresh, args.mismatch_frac)
+                             args.median_thresh, args.spread_thresh, args.mismatch_frac,
+                             args.pop_delay_ms)
         if res is None:
             print(f"{'udp_' + suffix:10s} | (data tak lengkap — dilewati)")
             continue

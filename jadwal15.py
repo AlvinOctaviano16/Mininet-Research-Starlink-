@@ -275,8 +275,9 @@ def baca_argumen(argv=None):
     p.add_argument('--drop-ms', type=float, default=7.0, help='loss 100%% di awal penahanan')
     p.add_argument('--step-ms', type=float, default=5.0)
     p.add_argument('--peluang', type=float, default=1.0, help='peluang satu batas terganggu')
-    p.add_argument('--rtt-ref-ms', type=float, default=7.0,
-                   help='RTT khas emulator tanpa skrip ini; level slot = sampel dikurangi ini')
+    p.add_argument('--rtt-ref-ms', type=float, default=7.0 + 2.0 * C.POP_DELAY_MS,
+                   help='RTT khas emulator tanpa skrip ini; level slot = sampel dikurangi ini. '
+                        'Default sudah termasuk fiber PoP; pakai 7 bila topo.py --pop-delay-ms 0')
     p.add_argument('--tanpa-level', action='store_true', help='jangan ubah level RTT per slot')
     p.add_argument('--sampel', default='data/rtt_slot_sample.json')
     p.add_argument('--periode', type=float, default=15.0)

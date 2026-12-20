@@ -19,6 +19,7 @@ import time
 # lihat CLAUDE.md §6/§10. Ditunda ke Tahap 3+.
 import handover
 import constellation as C   # satu sumber jumlah slot & penomoran
+import dish                 # bidang pandang dish (default off)
 import sat_versions         # batas ISL per versi satelit
 import tc_batch   # TC_MODE=batch: satu proses `tc -batch` per tick (sim/satellite-versions)
 
@@ -136,6 +137,13 @@ class StarlinkController(app_manager.RyuApp):
             self.ISL_MODEL = 'version'
         self.isl_caps = None
         self.logger.info(f"[ISL] Model ISL: {self.ISL_MODEL}")
+
+        # Bidang pandang dish per user terminal. Default 'off' = perilaku lama.
+        # Aktifkan: `sudo bash run_controller.sh --dish=v4` (atau --dish1=/--dish2=).
+        # Nama profil salah → controller gagal start (bukan diam-diam 'off').
+        self.dish_profiles = dish.profil_dari_env(os.environ)
+        self.dish_ok = dish.buat_filter(*self.dish_profiles)
+        self.logger.info(f"[DISH] {dish.ringkas(*self.dish_profiles)}")
 
         # Pasang ulang flow juga bila PATH berubah walau ingress/egress tetap,
         # agar paket mengikuti path yang dihitung. Perilaku lama (hanya saat
@@ -422,6 +430,8 @@ class StarlinkController(app_manager.RyuApp):
             "egress_ut1": self.active_egress,
             # ────────────────────────────────────────────────────────
             "routing_mode": routing_mode,
+            "dish": {f"ut{n}": p.nama if p else "off"
+                     for n, p in enumerate(self.dish_profiles, 1)},
             "active_isl_edges": active_isl_edges, 
             "dead_links": dead_links_list,
             "dead_ports": dead_ports_list,
@@ -1120,7 +1130,8 @@ class StarlinkController(app_manager.RyuApp):
             self.ephemeris_data, self.G,
             {'active_egress_name': self.active_egress_name},
             is_port_alive=lambda sat_num, port: (sat_num, port) not in self.dead_ports,
-            caps=self.isl_caps)
+            caps=self.isl_caps,
+            dish_ok=self.dish_ok)
 
         best_ingress_ut1 = result['ingress_ut1']
         best_ingress_ut2 = result['ingress_ut2']

@@ -97,7 +97,7 @@ function togglePanel(id) {
             const fresh = (i === 0 && now - e.ts < 1800) ? ' ho-fresh' : '';
             return `<div class="ho-entry${fresh}">
                 <span class="ho-time">${time}</span>
-                <span class="ho-badge ${cls}">${e.label}</span>
+                <span class="ho-badge ${cls}">${e.label.replace('UT', 'DISH')}</span>
                 <span class="ho-transition">${e.from || '∅'}<span class="ho-arrow">→</span>${e.to || '∅'}</span>
             </div>`;
         }).join('');
@@ -105,10 +105,10 @@ function togglePanel(id) {
 
     // ── Tentukan peran + warna satelit (dipakai tooltip) ─────────
     function satRoleInfo(satId) {
-        if (satId === ingressId)        return { role: 'INGRESS UT1', color: '#ff3333' };
+        if (satId === ingressId)        return { role: 'INGRESS DISH1', color: '#ff3333' };
         if (satId === egressId)         return { role: 'EGRESS',      color: '#ff8800' };
-        if (satId === ingressUt2Id)     return { role: 'INGRESS UT2', color: '#44ddff' };
-        if (satId === egressUt2Id)      return { role: 'EGRESS UT2',  color: '#44ddff' };
+        if (satId === ingressUt2Id)     return { role: 'INGRESS DISH2', color: '#44ddff' };
+        if (satId === egressUt2Id)      return { role: 'EGRESS DISH2', color: '#44ddff' };
         if (activeRoute.includes(satId) ||
             activeRouteUt2.includes(satId)) return { role: 'RELAY',   color: '#ffee00' };
         return { role: 'IDLE', color: '#888888' };

@@ -1,6 +1,9 @@
 # /home/octaviano16/Documents/Starlink-Research/mininet-implementation/topo.py
 
+import argparse
+
 from mininet.topo import Topo
+from mininet.link import TCLink
 from mininet.net import Mininet
 from mininet.node import RemoteController, OVSKernelSwitch
 from mininet.cli import CLI
@@ -9,15 +12,15 @@ from mininet.log import setLogLevel, info
 import constellation as C
 
 class StarlinkTopo(Topo):
-    def build(self):
-        # ── User Terminal 1 (Bulukumba) ─────────────────────────
-        user1 = self.addHost('user',  ip='10.0.0.1/24',   mac='00:00:00:00:00:01')
+    def build(self, pop_delay_ms=C.POP_DELAY_MS):
+        # ── Dish 1 (Bulukumba) ──────────────────────────────────
+        dish1 = self.addHost('dish1', ip='10.0.0.1/24',   mac='00:00:00:00:00:01')
 
-        # ── User Terminal 2 (Pare-Pare) — BARU ──────────────────
-        user2 = self.addHost('user2', ip='10.0.0.2/24',   mac='00:00:00:00:00:02')
+        # ── Dish 2 (Pare-Pare) ──────────────────────────────────
+        dish2 = self.addHost('dish2', ip='10.0.0.2/24',   mac='00:00:00:00:00:02')
 
-        # ── Gateway (Makassar Ground Station) ───────────────────
-        ground_station = self.addHost('gateway', ip='10.0.0.254/24', mac='00:00:00:00:00:fe')
+        # ── PoP Surabaya: di belakang ground station Makassar ───
+        pop = self.addHost('pop', ip='10.0.0.254/24', mac='00:00:00:00:00:fe')
 
         # ── Satelit LEO (s1-sN) ────────────────────────────────
         satellites = {}
@@ -32,9 +35,13 @@ class StarlinkTopo(Topo):
         s_ut2 = self.addSwitch(f's{C.ut2_dpid()}', protocols='OpenFlow13', failMode='secure')  # UT2 Pare-Pare
 
         # ── Koneksi Host ke Antena ──────────────────────────────
-        self.addLink(user1,          s_ut1, port1=1, port2=1)
-        self.addLink(ground_station, s_gw,  port1=1, port2=1)
-        self.addLink(user2,          s_ut2, port1=1, port2=1)   # BARU
+        self.addLink(dish1, s_ut1, port1=1, port2=1)
+        # Antena GS → PoP lewat fiber darat (controller tidak menyentuh port ini).
+        fiber = {}
+        if pop_delay_ms > 0:
+            fiber = dict(cls=TCLink, delay=f'{pop_delay_ms:g}ms', max_queue_size=10000)
+        self.addLink(pop, s_gw, port1=1, port2=1, **fiber)
+        self.addLink(dish2, s_ut2, port1=1, port2=1)
 
         # ── Koneksi Antena ke Semua Satelit ────────────────────────
         # Port satelit (TETAP sama, antena selalu 3 port pertama):
@@ -60,8 +67,8 @@ class StarlinkTopo(Topo):
                 )
 
 
-def run():
-    topo = StarlinkTopo()
+def run(pop_delay_ms=C.POP_DELAY_MS):
+    topo = StarlinkTopo(pop_delay_ms=pop_delay_ms)
     net  = Mininet(
         topo=topo,
         controller=lambda name: RemoteController(name, ip='127.0.0.1', port=6653),
@@ -70,12 +77,12 @@ def run():
     )
     net.start()
     info('* Starlink Topology Started *\n')
-    info('* User Terminal 1 : user  (10.0.0.1)   Bulukumba *\n')
-    info('* User Terminal 2 : user2 (10.0.0.2)   Pare-Pare *\n')
-    info('* Ground Station  : gateway (10.0.0.254) Makassar *\n')
+    info('* Dish 1          : dish1 (10.0.0.1)   Bulukumba *\n')
+    info('* Dish 2          : dish2 (10.0.0.2)   Pare-Pare *\n')
+    info(f'* PoP             : pop (10.0.0.254)   Surabaya, fiber {pop_delay_ms:g} ms satu arah *\n')
     info(f'* Satellites      : s1 - s{C.N_SAT} ({C.N_SAT} OVS Switches - Full Mesh) *\n')
     info(f'* UT1 Antenna     : s{C.ut1_dpid()}  *\n')
-    info(f'* Gateway Antenna : s{C.gw_dpid()}  *\n')
+    info(f'* GS Antenna      : s{C.gw_dpid()}  (Makassar) *\n')
     info(f'* UT2 Antenna     : s{C.ut2_dpid()}  *\n')
     CLI(net)
     net.stop()
@@ -83,5 +90,9 @@ def run():
 
 # ✅ BUG FIX #5: _name=='main_' → __name__ == '__main__' (double underscore + format benar)
 if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description='Topologi Mininet Starlink')
+    ap.add_argument('--pop-delay-ms', type=float, default=C.POP_DELAY_MS,
+                    help='delay satu arah fiber GS-PoP (0 = tanpa delay, seperti dulu)')
+    args = ap.parse_args()
     setLogLevel('info')
-    run()
+    run(args.pop_delay_ms)
