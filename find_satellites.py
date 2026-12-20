@@ -102,7 +102,7 @@ def _write_trace_manifest(record_path, recorded_start, recorded_end,
             "min_elevation_deg": 25.0,
             "slots": constellation.N_SAT,
             "preemption_margin_deg": 15.0,
-            "altitude_km": [400, 700],
+            "altitude_km": [300, 700],
         },
         "notes": "",
     }
@@ -266,7 +266,7 @@ def run_live_tracker(record_path=None, duration=None):
             visible_sats = []
 
             # 1. Pindai seluruh satelit dan hitung metrik (Elevasi & Jarak)
-            MIN_ALTITUDE_KM = 400
+            MIN_ALTITUDE_KM = 300
             MAX_ALTITUDE_KM = 700
             # ──────────────────────────────────────────────────────────────
 
@@ -283,6 +283,9 @@ def run_live_tracker(record_path=None, duration=None):
             for sat in satellites:
                 if 'STARLINK' not in sat.name:
                     continue
+                # Direct to Cell melayani ponsel, bukan dish: jangan jadi ingress.
+                if '[DTC]' in sat.name:
+                    continue
 
                 # ── Tier 1: propagasi SGP4 SEKALI per satelit, lalu turunkan
                 # UT1/UT2/subpoint dari geosentrik yang sama (dulu 2-3× SGP4).
@@ -294,7 +297,7 @@ def run_live_tracker(record_path=None, duration=None):
 
                 # Visible jika elevasi ≥25° dari UT1 ATAU UT2
                 if alt_u.degrees >= 25.0 or alt_ut2_scan.degrees >= 25.0:
-                    # ── Validasi altitude orbital (tolak DTC/deorbit/basi) ─
+                    # ── Validasi altitude orbital (tolak deorbit/basi; DTC sudah dibuang di atas) ─
                     subpoint = geo.subpoint()   # reuse geo (dulu sat.at(t) lagi)
                     alt_km   = subpoint.elevation.km
 
