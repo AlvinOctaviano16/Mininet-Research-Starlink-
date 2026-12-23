@@ -46,6 +46,7 @@ TERMINAL_FIELDS = {
 }
 TERMINAL_NAMES = {False: {1: "Bulukumba", 2: "Pare-Pare"},
                   True: {1: "Gowa", 2: "Pare-Pare", 3: "Penang"}}
+TERMINAL_GATEWAY = {1: "gw1", 2: "gw1", 3: "gw2"}      # sesuai pop_routing.WILAYAH_DISH
 GATEWAY_NAMES = {1: "Makassar", 2: "Malaysia"}
 POP_NAMES = {1: "Surabaya", 2: "Malaysia"}
 
@@ -134,7 +135,7 @@ def _terminals(mesh, state, three_dish):
         now = entry["trajectory"][0] if entry else {}
         result.append({
             "id": f"ut{n}", "name": TERMINAL_NAMES[three_dish][n],
-            "lat": lat, "lon": lon,
+            "lat": lat, "lon": lon, "gateway": TERMINAL_GATEWAY[n],
             "ingress": ingress, "ingress_name": names.get(ingress),
             "egress": (state or {}).get(egress_key) if path else None,
             "path": path,

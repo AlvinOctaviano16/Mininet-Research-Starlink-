@@ -131,6 +131,8 @@ def test_tiga_dish():
     assert [t['id'] for t in s['terminals']] == ['ut1', 'ut2', 'ut3']
     assert s['terminals'][2]['elevation_deg'] == 50.0
     assert len(s['gateways']) == len(s['pops']) == 2
+    assert [t['gateway'] for t in s['terminals']] == ['gw1', 'gw1', 'gw2']
+    assert {g['id'] for g in s['gateways']} == {'gw1', 'gw2'}
 
 
 if __name__ == '__main__':
