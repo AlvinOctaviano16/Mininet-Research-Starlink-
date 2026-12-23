@@ -48,3 +48,8 @@ runs/*/*
 # Tabel versi satelit (dibutuhkan routing) dan cache CSV/OMM radar
 !satellite_versions.json
 starlink_omm.csv
+
+# Frontend Vite: hasil build tidak di-commit, daftar paket wajib di-commit
+frontend/dist/
+!frontend/package.json
+!frontend/package-lock.json

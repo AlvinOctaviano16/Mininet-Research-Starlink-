@@ -1,0 +1,135 @@
+import '@fontsource/share-tech-mono';
+import '@fontsource/orbitron/400.css';
+import '@fontsource/orbitron/700.css';
+import 'cesium/Build/Cesium/Widgets/widgets.css';
+import './styles.css';
+import { ScreenSpaceEventHandler, ScreenSpaceEventType } from 'cesium';
+import { apiBase, POLL_MS } from './config.js';
+import { ApiClient, startPolling } from './api.js';
+import { fromLegacy, keepSites } from './model.js';
+import { History, LagMonitor } from './history.js';
+import { SatScene } from './scene.js';
+import { Labels } from './labels.js';
+import { CameraControl } from './camera.js';
+import { Panels, renderPopup, renderTooltip } from './panels.js';
+import { $ } from './dom.js';
+
+const FAILURES_BEFORE_OFFLINE = 3;
+
+const layers = { routes: true, islIdle: true, signals: true, labels: true, idleSats: true };
+const history = new History();
+const lag = new LagMonitor();
+const client = new ApiClient(apiBase(location.search, import.meta.env));
+const scene = new SatScene('cesiumContainer');
+const labels = new Labels($('label-overlay'), scene, id => select(id));
+const camera = new CameraControl(scene, () => {
+    $('btn-free-cam').textContent = camera.free ? '🔒 LOCK CAM' : '🔓 FREE CAM';
+    $('btn-free-cam').classList.toggle('active', camera.free);
+});
+const panels = new Panels();
+
+let model = null;
+let failures = 0;
+let selected = null;
+let hovered = null;
+const mouse = { x: 0, y: 0 };
+
+function render() {
+    scene.update(model, layers);
+    labels.update(model, layers);
+    renderPopup(model, selected);
+    renderTooltip(model, hovered, mouse);
+}
+
+// Poll lebih cepat dari tick, jadi sebagian besar isinya sama. Yang sama tidak
+// digambar ulang.
+const fingerprint = m => JSON.stringify([m.time, m.tick, m.radar, m.controller, m.lagging,
+    m.terminals, m.links, m.deadLinks, m.events?.at(-1)?.id]);
+let shown = null;
+
+function show(next) {
+    const key = fingerprint(next);
+    if (key === shown) return;
+    shown = key;
+    model = next;
+    history.record(model, Date.now());
+    camera.setHome(model);
+    panels.update(model, history);
+    render();
+}
+
+async function tick() {
+    let next;
+    try {
+        next = await client.load();
+        failures = 0;
+    } catch (error) {
+        failures++;
+        if (failures < FAILURES_BEFORE_OFFLINE && model) return;
+        if (failures <= FAILURES_BEFORE_OFFLINE) console.warn('API tidak terjangkau:', error.message);
+        next = fromLegacy({}, { status: 'offline' });
+        next.radar.status = 'unreachable';
+        next.time = model?.time ?? null;
+    }
+    next = keepSites(next, model);
+    next.lagging = lag.check(next, Date.now());
+    show(next);
+}
+
+function select(id) {
+    if (!model.sats[id]) return;
+    selected = id;
+    $('btn-deselect').hidden = false;
+    camera.focus(model.sats[id]);
+    renderPopup(model, selected);
+}
+
+function deselect() {
+    selected = null;
+    $('btn-deselect').hidden = true;
+    renderPopup(model, null);
+}
+
+for (const box of document.querySelectorAll('[data-layer]')) {
+    layers[box.dataset.layer] = box.checked;
+    box.addEventListener('change', () => {
+        layers[box.dataset.layer] = box.checked;
+        $('label-overlay').classList.toggle('labels-hidden', !layers.labels);
+        if (model) render();
+    });
+}
+$('label-overlay').classList.toggle('labels-hidden', !layers.labels);
+$('btn-free-cam').addEventListener('click', () => camera.toggle());
+$('btn-reset-cam').addEventListener('click', () => { deselect(); camera.reset(); });
+$('btn-deselect').addEventListener('click', deselect);
+$('sat-info-close').addEventListener('click', deselect);
+$('ho-clear').addEventListener('click', event => {
+    event.stopPropagation();
+    history.clearHandovers();
+    panels.handovers(history);
+});
+
+const { canvas } = scene.viewer.scene;
+const pickSat = position => scene.viewer.scene.pick(position)?.id?.satId ?? null;
+const input = new ScreenSpaceEventHandler(canvas);
+input.setInputAction(click => {
+    const id = pickSat(click.position);
+    if (id) select(id);
+}, ScreenSpaceEventType.LEFT_CLICK);
+input.setInputAction(move => {
+    Object.assign(mouse, { x: move.endPosition.x, y: move.endPosition.y });
+    if (!model) return;
+    hovered = pickSat(move.endPosition);
+    canvas.style.cursor = hovered ? 'pointer' : 'default';
+    renderTooltip(model, hovered, mouse);
+}, ScreenSpaceEventType.MOUSE_MOVE);
+scene.viewer.camera.changed.addEventListener(() => {
+    hovered = null;
+    $('hover-tooltip').hidden = true;
+});
+
+show(fromLegacy({}, { status: 'offline' }));
+startPolling(tick, POLL_MS);
+
+// Dipakai uji browser dan konsol; bukan API publik.
+globalThis.__sim = { scene, camera, history, get model() { return model; } };

@@ -1,0 +1,608 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    background: #000;
+    overflow: hidden;
+    font-family: 'Share Tech Mono', monospace;
+}
+
+#cesiumContainer { width: 100vw; height: 100vh; }
+
+/* ── HUD Container ──────────────────────────────────────── */
+#hud {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100vw; height: 100vh;
+    pointer-events: none;
+    z-index: 10;
+}
+
+/* ── Status Panel (kiri atas) ────────────────────────────── */
+#status-panel {
+    position: absolute;
+    top: 14px; left: 14px;
+    width: 310px;
+    background: linear-gradient(135deg, rgba(0,10,20,0.92), rgba(0,25,50,0.88));
+    border: 1px solid rgba(0,255,204,0.35);
+    border-radius: 6px;
+    padding: 14px 16px;
+    pointer-events: auto;
+    box-shadow: 0 0 24px rgba(0,255,204,0.08), inset 0 0 30px rgba(0,0,0,0.4);
+}
+
+#status-panel h3 {
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #00ffcc;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+    border-bottom: 1px solid rgba(0,255,204,0.2);
+    padding-bottom: 8px;
+}
+
+.stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 5px 0;
+    font-size: 11px;
+}
+
+.stat-label { color: rgba(0,255,204,0.6); }
+.stat-value { color: #ffffff; font-weight: bold; }
+.stat-value.green  { color: #00ffcc; }
+.stat-value.red    { color: #ff3333; }
+.stat-value.orange { color: #ff8800; }
+.stat-value.yellow { color: #ffdd00; }
+.stat-value.dim    { color: #666666; }
+
+#connection-dot {
+    display: inline-block;
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: #00ffcc;
+    margin-right: 6px;
+    animation: blink 1.2s infinite;
+}
+
+#connection-dot.offline {
+    background: #ff3333;
+    animation: blink-red 1.2s infinite;
+}
+
+@keyframes blink {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.2; }
+}
+
+@keyframes blink-red {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.15; }
+}
+
+/* ── Controller Offline Banner ───────────────────────────── */
+#status-banner {
+    margin-top: 10px;
+    padding: 7px 10px;
+    background: rgba(255, 40, 40, 0.15);
+    border: 1px solid rgba(255, 40, 40, 0.5);
+    border-radius: 4px;
+    font-size: 10px;
+    color: #ff6666;
+    text-align: center;
+    letter-spacing: 1px;
+}
+
+/* ── QCS1: Bent-Pipe Banner ──────────────────────────────── */
+#bent-pipe-banner {
+    margin-top: 10px;
+    padding: 7px 10px;
+    background: rgba(255, 200, 0, 0.12);
+    border: 1px solid rgba(255, 200, 0, 0.4);
+    border-radius: 4px;
+    font-size: 10px;
+    color: #ffdd00;
+    text-align: center;
+    letter-spacing: 1px;
+}
+
+/* ── Handover Panel (kanan atas) ─────────────────────────── */
+#handover-panel {
+    position: absolute;
+    top: 14px; right: 14px;
+    width: 300px;
+    background: linear-gradient(135deg, rgba(10,0,0,0.92), rgba(30,5,5,0.88));
+    border: 1px solid rgba(255,60,60,0.35);
+    border-radius: 6px;
+    padding: 14px 16px;
+    pointer-events: auto;
+    box-shadow: 0 0 24px rgba(255,50,50,0.08), inset 0 0 30px rgba(0,0,0,0.4);
+}
+
+#handover-panel h3 {
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #ff4444;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+    border-bottom: 1px solid rgba(255,60,60,0.2);
+    padding-bottom: 8px;
+}
+
+.handover-row {
+    display: flex;
+    align-items: flex-start;
+    margin: 7px 0;
+    gap: 8px;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.handover-badge {
+    font-family: 'Orbitron', monospace;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 3px;
+    letter-spacing: 1px;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.badge-dead {
+    background: rgba(180,0,0,0.3);
+    color: #ff2222;
+    border: 1px solid rgba(255,0,0,0.5);
+}
+
+.handover-text {
+    color: #e0e0e0;
+    flex: 1;
+}
+
+/* ── Legend (bawah kiri) ────────────────────────────────── */
+#legend {
+    width: 280px;
+    background: rgba(0,10,20,0.85);
+    border: 1px solid rgba(0,255,204,0.2);
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 10.5px;
+    pointer-events: none;
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+    color: rgba(255,255,255,0.8);
+}
+
+.legend-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.legend-line {
+    width: 22px; height: 2px;
+    flex-shrink: 0;
+}
+
+/* ── Tick counter ───────────────────────────────────────── */
+#tick-badge {
+    position: absolute;
+    bottom: 20px; right: 14px;
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    color: rgba(0,255,204,0.5);
+    letter-spacing: 2px;
+}
+
+/* ── Controller source badge ────────────────────────────── */
+#source-badge {
+    position: absolute;
+    bottom: 38px; right: 14px;
+    font-family: 'Orbitron', monospace;
+    font-size: 9px;
+    letter-spacing: 1.5px;
+    padding: 3px 8px;
+    border-radius: 3px;
+}
+
+#source-badge.live {
+    background: rgba(0,255,100,0.12);
+    color: #00ff88;
+    border: 1px solid rgba(0,255,100,0.3);
+}
+
+#source-badge.offline {
+    background: rgba(255,50,50,0.12);
+    color: #ff4444;
+    border: 1px solid rgba(255,50,50,0.3);
+}
+
+/* ── Camera Control Buttons ─────────────────────────────── */
+#camera-controls {
+    position: absolute;
+    bottom: 60px; right: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: auto;
+    z-index: 20;
+}
+
+.cam-btn {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1px;
+    padding: 6px 12px;
+    border-radius: 4px;
+    border: 1px solid rgba(0,255,204,0.3);
+    background: rgba(0,10,20,0.85);
+    color: #00ffcc;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.cam-btn:hover {
+    background: rgba(0,255,204,0.15);
+    border-color: rgba(0,255,204,0.6);
+}
+
+.cam-btn.active {
+    background: rgba(0,255,204,0.2);
+    border-color: #00ffcc;
+    color: #ffffff;
+}
+
+/* ── Satellite Info Popup ────────────────────────────────── */
+#sat-info-popup {
+    position: absolute;
+    bottom: 60px; left: 50%;
+    transform: translateX(-50%);
+    background: linear-gradient(135deg, rgba(0,10,20,0.95), rgba(0,30,60,0.92));
+    border: 1px solid rgba(0,255,204,0.4);
+    border-radius: 6px;
+    padding: 12px 16px;
+    pointer-events: auto;
+    z-index: 20;
+    min-width: 280px;
+    font-size: 11px;
+}
+
+#sat-info-popup h4 {
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    color: #00ffcc;
+    letter-spacing: 2px;
+    margin-bottom: 8px;
+}
+
+#sat-info-close {
+    position: absolute;
+    top: 6px; right: 10px;
+    color: #666;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+#sat-info-close:hover { color: #ff4444; }
+
+/* ── HTML Label Overlay (Glass Effect) ──────────────────── */
+#label-overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100vw; height: 100vh;
+    pointer-events: none;
+    z-index: 5;
+    overflow: hidden;
+}
+
+.sat-label {
+    position: absolute;
+    transform: translate(-50%, -130%);
+    background: rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: #ffffff;
+    white-space: nowrap;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    pointer-events: auto;
+    cursor: pointer;
+    transition: transform 0.15s, border-color 0.15s;
+}
+
+.sat-label:hover {
+    transform: translate(-50%, -130%) scale(1.05);
+    border-color: rgba(255, 255, 255, 0.4);
+}
+
+.sat-label .sat-id   { font-weight: bold; }
+.sat-label .sat-elev { opacity: 0.85; margin-left: 4px; }
+.sat-label .sat-role { display: block; font-size: 8px; opacity: 0.9; margin-top: 1px; }
+
+.ground-label {
+    position: absolute;
+    transform: translate(-50%, 0);
+    background: rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    border-radius: 5px;
+    padding: 3px 9px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    font-weight: bold;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    pointer-events: none;
+}
+
+/* ── Collapsible panel ──────────────────────────────────── */
+.panel-header {
+    cursor: pointer; user-select: none;
+    display: flex; align-items: center; justify-content: space-between;
+}
+.panel-header .collapse-icon {
+    font-size: 11px; opacity: 0.55; transition: transform 0.25s;
+}
+.collapsed .panel-header .collapse-icon { transform: rotate(-90deg); }
+.panel-body {
+    overflow: hidden; max-height: 900px; opacity: 1;
+    transition: max-height 0.3s ease, opacity 0.25s;
+}
+.collapsed .panel-body { max-height: 0 !important; opacity: 0; }
+
+/* ── Layers / Control bar (atas tengah) ─────────────────── */
+#layers-panel {
+    position: absolute; top: 14px; left: 50%;
+    transform: translateX(-50%);
+    background: linear-gradient(135deg, rgba(0,10,20,0.92), rgba(0,25,50,0.88));
+    border: 1px solid rgba(0,255,204,0.35); border-radius: 6px;
+    padding: 9px 14px; pointer-events: auto;
+    box-shadow: 0 0 24px rgba(0,255,204,0.08);
+    display: flex; gap: 13px; align-items: center;
+    flex-wrap: wrap; max-width: 66vw;
+}
+#layers-panel .lp-title {
+    font-family: 'Orbitron', monospace; font-size: 9px;
+    color: #00ffcc; letter-spacing: 1.5px;
+}
+.layer-toggle {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 10.5px; color: rgba(255,255,255,0.85);
+    cursor: pointer; user-select: none; white-space: nowrap;
+}
+.layer-toggle input {
+    appearance: none; -webkit-appearance: none;
+    width: 30px; height: 16px; background: rgba(255,255,255,0.15);
+    border-radius: 10px; position: relative; cursor: pointer;
+    transition: background 0.2s; flex-shrink: 0;
+}
+.layer-toggle input:checked { background: rgba(0,255,204,0.55); }
+.layer-toggle input::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 12px; height: 12px; background: #fff;
+    border-radius: 50%; transition: transform 0.2s;
+}
+.layer-toggle input:checked::after { transform: translateX(14px); }
+#label-overlay.labels-hidden { display: none; }
+
+/* ── Constellation stats grid ───────────────────────────── */
+.const-stats {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 6px 10px; margin-top: 4px;
+}
+.const-stat {
+    display: flex; flex-direction: column;
+    background: rgba(0,255,204,0.05);
+    border: 1px solid rgba(0,255,204,0.12);
+    border-radius: 4px; padding: 5px 8px;
+}
+.const-stat .cs-label {
+    font-size: 8px; color: rgba(0,255,204,0.6);
+    letter-spacing: 0.5px; text-transform: uppercase;
+}
+.const-stat .cs-value {
+    font-size: 15px; font-weight: 700; color: #fff;
+    font-family: 'Orbitron', monospace;
+}
+.const-stat .cs-value.cyan { color: #44ddff; }
+.const-stat .cs-value.yellow { color: #ffdd00; }
+
+/* ── Per-UT routing block ───────────────────────────────── */
+.ut-block {
+    border-radius: 5px; padding: 8px 10px; margin: 7px 0;
+    border: 1px solid rgba(255,255,255,0.1);
+}
+.ut-title {
+    font-family: 'Orbitron', monospace; font-size: 9.5px;
+    letter-spacing: 1px; margin-bottom: 6px; font-weight: 700;
+}
+.ut-row {
+    display: flex; justify-content: space-between;
+    align-items: baseline; margin: 3px 0; font-size: 10.5px; gap: 8px;
+}
+.ut-k { color: rgba(255,255,255,0.5); flex-shrink: 0; }
+.ut-v { color: #fff; font-weight: bold; text-align: right; word-break: break-word; }
+.ut-v.mode-multi { color: #00ffcc; }
+.ut-v.mode-bent  { color: #ffdd00; }
+.ut-v.mode-none  { color: #ff4444; }
+.egress-shared {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-top: 8px; padding-top: 8px; gap: 8px;
+    border-top: 1px solid rgba(255,136,0,0.2); font-size: 10.5px;
+}
+.egress-shared .ut-k { color: #ff8800; }
+
+/* ── Timeline Handover Panel ────────────────────────────── */
+#timeline-panel {
+    position: absolute; bottom: 20px; left: 50%;
+    transform: translateX(-50%); width: 400px;
+    background: linear-gradient(135deg, rgba(0,10,20,0.92), rgba(0,25,50,0.88));
+    border: 1px solid rgba(0,255,204,0.3); border-radius: 6px;
+    padding: 12px 16px; pointer-events: auto;
+    box-shadow: 0 0 24px rgba(0,255,204,0.08), inset 0 0 30px rgba(0,0,0,0.4);
+}
+#timeline-panel h3 {
+    font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700;
+    color: #00ffcc; letter-spacing: 1.5px; text-transform: uppercase;
+    margin-bottom: 10px; border-bottom: 1px solid rgba(0,255,204,0.2);
+    padding-bottom: 8px;
+}
+.ho-stats-inline { opacity: 0.55; font-weight: 400; font-size: 9px; }
+.ho-clear {
+    font-family: 'Orbitron', monospace; font-size: 8px;
+    color: rgba(255,255,255,0.45); cursor: pointer;
+    padding: 2px 6px; border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 3px; letter-spacing: 0.5px;
+}
+.ho-clear:hover { color: #ff6666; border-color: rgba(255,100,100,0.4); }
+#ho-list { max-height: 156px; overflow-y: auto; }
+#ho-list::-webkit-scrollbar { width: 5px; }
+#ho-list::-webkit-scrollbar-thumb { background: rgba(0,255,204,0.25); border-radius: 3px; }
+.ho-entry {
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 4px; font-size: 10.5px;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.ho-time {
+    color: rgba(0,255,204,0.55); font-family: 'Share Tech Mono', monospace;
+    flex-shrink: 0; font-size: 10px;
+}
+.ho-badge {
+    font-family: 'Orbitron', monospace; font-size: 8px; font-weight: 700;
+    padding: 1px 5px; border-radius: 3px; letter-spacing: 0.5px;
+    flex-shrink: 0; width: 52px; text-align: center;
+}
+.ho-transition { color: #fff; font-weight: bold; font-family: 'Share Tech Mono', monospace; }
+.ho-arrow { color: rgba(255,255,255,0.4); margin: 0 3px; }
+.ho-empty {
+    color: rgba(255,255,255,0.35); font-size: 10px; text-align: center;
+    padding: 14px; font-style: italic;
+}
+@keyframes ho-flash { 0% { background: rgba(0,255,204,0.28); } 100% { background: transparent; } }
+.ho-fresh { animation: ho-flash 1.6s ease-out; }
+
+/* ── Hover Tooltip ──────────────────────────────────────── */
+#hover-tooltip {
+    position: absolute;
+    background: linear-gradient(135deg, rgba(0,12,24,0.96), rgba(0,28,56,0.94));
+    border: 1px solid rgba(0,255,204,0.45); border-radius: 6px;
+    padding: 9px 12px; pointer-events: none; z-index: 30;
+    min-width: 180px; max-width: 240px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.5), 0 0 16px rgba(0,255,204,0.12);
+    font-family: 'Share Tech Mono', monospace;
+}
+.ht-head {
+    display: flex; align-items: center; gap: 7px;
+    margin-bottom: 7px; padding-bottom: 6px;
+    border-bottom: 1px solid rgba(0,255,204,0.18);
+}
+.ht-dot {
+    width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+    box-shadow: 0 0 6px currentColor;
+}
+.ht-id {
+    font-family: 'Orbitron', monospace; font-size: 11px;
+    font-weight: 700; color: #fff;
+}
+.ht-role {
+    font-size: 8px; font-family: 'Orbitron', monospace;
+    letter-spacing: 0.5px; padding: 1px 5px; border-radius: 3px;
+    margin-left: auto; flex-shrink: 0;
+}
+.ht-name {
+    font-size: 9px; color: rgba(255,255,255,0.55); margin-bottom: 7px;
+}
+.ht-grid {
+    display: grid; grid-template-columns: auto 1fr; gap: 3px 10px;
+    font-size: 10px;
+}
+.ht-k { color: rgba(0,255,204,0.6); }
+.ht-v { color: #fff; font-weight: bold; text-align: right; }
+.ht-elev-bar {
+    margin-top: 7px; height: 4px; border-radius: 2px;
+    background: rgba(255,255,255,0.12); overflow: hidden;
+}
+.ht-elev-fill {
+    height: 100%; border-radius: 2px;
+    background: linear-gradient(to right, #ff8800, #00ffcc);
+    transition: width 0.1s;
+}
+
+/* ── Mini-Chart Delay ───────────────────────────────────── */
+#delay-chart-panel {
+    width: 280px;
+    background: linear-gradient(135deg, rgba(0,10,20,0.92), rgba(0,25,50,0.88));
+    border: 1px solid rgba(0,255,204,0.3); border-radius: 6px;
+    padding: 12px 14px; pointer-events: auto;
+    box-shadow: 0 0 24px rgba(0,255,204,0.08), inset 0 0 30px rgba(0,0,0,0.4);
+}
+#delay-chart-panel h3 {
+    font-family: 'Orbitron', monospace; font-size: 10px; font-weight: 700;
+    color: #00ffcc; letter-spacing: 1.5px; text-transform: uppercase;
+    margin-bottom: 8px; border-bottom: 1px solid rgba(0,255,204,0.2);
+    padding-bottom: 7px;
+}
+.dc-legend { display: flex; gap: 14px; margin-bottom: 6px; font-size: 9.5px; }
+.dc-leg-item { display: flex; align-items: center; gap: 5px; }
+.dc-leg-line { width: 14px; height: 2.5px; border-radius: 2px; }
+.dc-leg-val { margin-left: auto; font-weight: bold; font-family: 'Orbitron', monospace; }
+#delay-svg { width: 100%; height: 70px; display: block; }
+.dc-axis-label {
+    font-size: 8px; fill: rgba(255,255,255,0.35);
+    font-family: 'Share Tech Mono', monospace;
+}
+
+/* ── Warna dari data: --c (aksen) dan --r (rute) diisi per elemen ── */
+[hidden] { display: none !important; }
+
+.ut-block, .sat-label.active, .ho-badge {
+    background: color-mix(in srgb, var(--c) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+}
+.ut-title, .sat-label.active .sat-id, .sat-label.active .sat-role,
+.ground-label, .ho-badge, #sat-info-role { color: var(--c); }
+.ground-label { border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); margin-top: 12px; }
+.sat-role:empty { display: none; }
+.legend-dot, .ht-dot { background: var(--c); color: var(--c); box-shadow: 0 0 6px var(--c); }
+.legend-line { background: var(--c); }
+.legend-line.dashed { background: none; border-top: 2px dashed var(--c); }
+.dc-leg-line { background: var(--r); }
+.dc-leg-item { color: rgba(255,255,255,0.75); }
+.dc-leg-val { color: var(--r); }
+.ht-role { color: var(--c); background: color-mix(in srgb, var(--c) 20%, transparent); }
+
+.const-section { margin-top: 10px; border-top: 1px solid rgba(0,255,204,0.15); padding-top: 8px; }
+.const-title { font-size: 9px; color: rgba(0,255,204,0.6); letter-spacing: 1px; margin-bottom: 6px; }
+.ho-actions { display: flex; gap: 8px; align-items: center; }
+#sat-info-role { font-size: 10px; margin-bottom: 6px; }
+
+/* Grafik dan legenda ditumpuk agar tidak bertabrakan saat jumlah dish bertambah */
+#left-stack {
+    position: absolute; left: 14px; bottom: 20px;
+    display: flex; flex-direction: column; gap: 12px;
+}
+
+/* Terbaca di atas peta terang */
+#tick-badge, #source-badge.live, #source-badge.offline { background: rgba(0,10,20,0.85); }
+#tick-badge { padding: 1px 8px; border-radius: 3px; color: rgba(0,255,204,0.85); }
+#sat-info-popup { bottom: auto; top: 70px; }
+#timeline-panel { width: 430px; }
+#timeline-panel h3 { white-space: nowrap; }
+.dc-legend { flex-wrap: wrap; gap: 4px 14px; }
+.dc-leg-item { white-space: nowrap; }
+.dc-leg-val { font-family: 'Share Tech Mono', monospace; }

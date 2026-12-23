@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Starlink SDN - Radar 3D</title>
+</head>
+<body>
+<div id="cesiumContainer"></div>
+<div id="label-overlay"></div>
+<div id="hud">
+    <div id="layers-panel">
+        <span class="lp-title">LAYERS</span>
+        <label class="layer-toggle"><input type="checkbox" data-layer="routes" checked>Rute ISL</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="islIdle" checked>ISL Idle</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="signals" checked>Sinyal</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="labels" checked>Label</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="idleSats" checked>Satelit Idle</label>
+    </div>
+
+    <div id="status-panel" class="panel">
+        <h3 class="panel-header">
+            <span><span id="connection-dot" class="offline"></span><span id="panel-title">Menunggu data</span></span>
+            <span class="collapse-icon">▾</span>
+        </h3>
+        <div class="panel-body">
+            <div class="stat-row"><span class="stat-label">Status</span><span class="stat-value" id="stat-status">Menunggu data…</span></div>
+            <div class="stat-row"><span class="stat-label">Satelit Terlihat</span><span class="stat-value green" id="stat-count">—</span></div>
+            <div class="stat-row"><span class="stat-label">Timestamp</span><span class="stat-value" id="stat-time">—</span></div>
+            <div class="stat-row"><span class="stat-label">Routing Mode</span><span class="stat-value" id="stat-routing-mode">—</span></div>
+            <div class="stat-row"><span class="stat-label">Dead Links</span><span class="stat-value yellow" id="stat-dead-links">—</span></div>
+            <div class="const-section">
+                <div class="const-title">AKTIVITAS KONSTELASI</div>
+                <div class="const-stats">
+                    <div class="const-stat"><span class="cs-label">Satelit Terlihat</span><span class="cs-value" id="cs-active">—</span></div>
+                    <div class="const-stat"><span class="cs-label">Relay Aktif</span><span class="cs-value yellow" id="cs-relay">—</span></div>
+                    <div class="const-stat"><span class="cs-label">ISL Link Aktif</span><span class="cs-value cyan" id="cs-isl">—</span></div>
+                    <div class="const-stat"><span class="cs-label">Hops per dish</span><span class="cs-value" id="cs-hops">—</span></div>
+                </div>
+            </div>
+            <div id="status-banner" hidden><div id="banner-title"></div><div id="banner-text"></div></div>
+            <div id="bent-pipe-banner" hidden>⚠ BENT-PIPE MODE AKTIF<br>Satu satelit relay, tanpa ISL</div>
+        </div>
+    </div>
+
+    <div id="handover-panel" class="panel">
+        <h3 class="panel-header"><span>⇄ Routing Per-Terminal</span><span class="collapse-icon">▾</span></h3>
+        <div class="panel-body">
+            <div id="terminal-list"></div>
+            <div id="egress-list"></div>
+            <div class="handover-row" id="hw-dead-row" hidden>
+                <span class="handover-badge badge-dead">DEAD</span>
+                <span class="handover-text" id="hw-dead"></span>
+            </div>
+        </div>
+    </div>
+
+    <div id="left-stack">
+        <div id="delay-chart-panel" class="panel">
+            <h3 class="panel-header"><span>📈 Delay ISL (dari jarak)</span><span class="collapse-icon">▾</span></h3>
+            <div class="panel-body">
+                <div class="dc-legend" id="chart-legend"></div>
+                <svg id="delay-svg" viewBox="0 0 280 70" preserveAspectRatio="none">
+                    <line x1="0" y1="35" x2="280" y2="35" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+                    <g id="dc-lines" fill="none" stroke-width="1.8" stroke-linecap="round"></g>
+                    <text class="dc-axis-label" id="dc-ymax" x="3" y="10"></text>
+                    <text class="dc-axis-label" x="3" y="68">0 ms</text>
+                </svg>
+            </div>
+        </div>
+        <div id="legend"></div>
+    </div>
+
+    <div id="timeline-panel" class="panel">
+        <h3 class="panel-header">
+            <span>⟳ Timeline Handover <span class="ho-stats-inline">· <span id="ho-count">0</span> events · <span id="ho-rate">0/min</span></span></span>
+            <span class="ho-actions"><span class="ho-clear" id="ho-clear">CLEAR</span><span class="collapse-icon">▾</span></span>
+        </h3>
+        <div class="panel-body"><div id="ho-list"></div></div>
+    </div>
+
+    <div id="source-badge" class="offline">MENUNGGU</div>
+    <div id="tick-badge">TICK <span id="tick-num">0</span><span id="tick-missed"></span></div>
+
+    <div id="camera-controls">
+        <button class="cam-btn" id="btn-free-cam">🔓 FREE CAM</button>
+        <button class="cam-btn" id="btn-reset-cam">🏠 RESET VIEW</button>
+        <button class="cam-btn" id="btn-deselect" hidden>✕ DESELECT</button>
+    </div>
+
+    <div id="sat-info-popup" hidden>
+        <span id="sat-info-close">✕</span>
+        <h4 id="sat-info-title"></h4>
+        <div id="sat-info-role"></div>
+        <div id="sat-info-rows" class="ht-grid"></div>
+    </div>
+
+    <div id="hover-tooltip" hidden>
+        <div class="ht-head"><span class="ht-dot"></span><span class="ht-id" id="ht-id"></span><span class="ht-role" id="ht-role"></span></div>
+        <div class="ht-name" id="ht-name"></div>
+        <div class="ht-grid" id="ht-grid"></div>
+        <div class="ht-elev-bar"><div class="ht-elev-fill" id="ht-elev-fill"></div></div>
+    </div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

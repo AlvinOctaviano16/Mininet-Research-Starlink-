@@ -17,7 +17,7 @@ validation).
 | Topologi | Mininet (15 satelit OVS + 3 antena + 3 host) |
 | Controller SDN | Ryu, OpenFlow 1.3 |
 | REST API | FastAPI (port 8080) |
-| Visualisasi 3D | CesiumJS (web dashboard) |
+| Visualisasi 3D | CesiumJS 1.148 + Vite (`frontend/`) |
 | Astrodinamika | Skyfield / SGP4 |
 
 ## Arsitektur (4 komponen)
@@ -36,7 +36,8 @@ CelesTrak TLE → find_satellites.py → mesh_ephemeris_dynamic.json
   shortest-path ISL), handover make-before-break, TC netem (delay/bw/loss),
   anti-bocor fisik-vs-logis.
 - **API** (`api.py`) — `/api/satellites` & `/api/state`.
-- **Web** (`web/`) — dashboard CesiumJS.
+- **Web** (`frontend/`) — dashboard CesiumJS. Versi lama tanpa build masih ada di
+  `web/` sampai versi baru dinyatakan setara.
 
 ## Menjalankan (ringkas)
 
@@ -51,8 +52,27 @@ sudo ./env/bin/python3 find_satellites.py --live       # radar
 uvicorn api:app --host 127.0.0.1 --port 8080            # API
 sudo python3 topo.py                                    # topologi Mininet
 source ~/Downloads/ryu-env-39/bin/activate && sudo bash run_controller.sh   # controller
-cd web && python3 -m http.server 3000                   # dashboard
+cd frontend && npm ci && npm run dev                    # dashboard, http://127.0.0.1:3000
 ```
+
+### Dashboard (`frontend/`)
+
+Butuh Node 22.12 atau lebih baru. `npm ci` cukup sekali, atau saat versi paket berubah.
+
+```bash
+npm run dev                     # untuk pemakaian sehari-hari dan pengembangan
+npm run build && npm run preview  # versi build, juga di port 3000
+npm test                        # uji unit
+npm run mock                    # API tiruan di :8080, tanpa Mininet dan radar
+npm run mock -- --dish 2 --sats 15 --legacy
+```
+
+- API lain: buka `http://127.0.0.1:3000/?api=http://host:port`.
+- Memakai `/api/snapshot` bila ada; bila 404, memakai `/api/satellites` dan `/api/state`.
+- Tanpa internet, peta OpenStreetMap diganti peta bawaan CesiumJS yang kasar.
+- "Delay ISL" dihitung dari jarak antarsatelit, bukan hasil pengukuran, dan tidak
+  termasuk uplink dan downlink.
+- Untuk API baru, dish tambahan cukup muncul di `terminals`; kode frontend tidak perlu diubah.
 
 Perekaman trace + replay + perbandingan algoritma: lihat dokumentasi internal.
 
@@ -64,7 +84,8 @@ topology.py  handover.py  replay_harness.py        # infra record/replay (sumber
 compare_runs.py  compare_visualizer.py  find_tick.py  # tooling perbandingan
 analyze_order_sensitivity.py  healthcheck_run.py      # diagnosis environment
 tests/     # golden, determinism, test_runner, visualizer, fixtures
-web/       # dashboard CesiumJS (7 modul JS, bukan ES modules)
+frontend/  # dashboard CesiumJS (Vite, ES modules): model.js data, scene.js peta, panels.js panel
+web/       # dashboard lama, akan dihapus setelah frontend/ setara
 traces/    # rekaman ephemeris (.jsonl + .manifest.json)
 ```
 
@@ -73,6 +94,7 @@ traces/    # rekaman ephemeris (.jsonl + .manifest.json)
 ```bash
 ./env/bin/python3 tests/test_golden.py         # topology/handover == referensi beku
 ./env/bin/python3 tests/test_determinism.py    # harness deterministik
+(cd frontend && npm test)                      # model data dashboard
 ```
 
 ## Status
