@@ -2,6 +2,7 @@
 """Uji kesetaraan controller Ryu dan OS-Ken di Mininet, dengan trace yang sama.
 
     sudo python3 tools/uji_kesetaraan.py --trace /path/ke/uji40.jsonl
+    (tanpa sudo: bash tools/ruang_isolasi.sh python3 tools/uji_kesetaraan.py ...)
 
 Empat run bergantian (ryu, osken, ryu, osken), masing-masing:
   1. Bertahap: suntik satu tick, tunggu controller selesai, rekam isi flow table.
