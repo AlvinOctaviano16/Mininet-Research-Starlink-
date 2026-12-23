@@ -33,6 +33,7 @@ def _write_session_marker(mode):
     os.replace(tmp, SESSION_FILE)
     print(f"   [SESSION] Token sesi baru ({mode}) → {SESSION_FILE} "
           f"(id={marker['session_id']:.3f})")
+    return marker["session_id"]
 
 # WITA (UTC+8) untuk timestamp ISO8601 lengkap (tanggal+timezone) di trace
 # manifest — menambal kelemahan timestamp_wita snapshot yang hanya HH:MM:SS
@@ -284,7 +285,7 @@ def run_live_tracker(record_path=None, duration=None):
     print("-" * 55)
 
     # ── Sesi radar baru (§15.10): tandai START agar controller reset state ──
-    _write_session_marker('record' if record_path else 'live')
+    session_id = _write_session_marker('record' if record_path else 'live')
 
     slot_assignment = {}
     # RECORD = eksperimen baru → slot FRESH (jangan lanjutkan sesi lama; trace
@@ -510,7 +511,9 @@ def run_live_tracker(record_path=None, duration=None):
                     })
 
             with open(tmp_filename, 'w') as f:
-                json.dump(ephemeris_db, f, indent=4)
+                # tick & session_id hanya di file mesh, TIDAK di trace.
+                json.dump({**ephemeris_db, "tick": tick_count,
+                           "session_id": session_id}, f, indent=4)
             os.replace(tmp_filename, json_filename)
 
             # ── Hook RECORD (§13.4): tulis snapshot ke trace JSONL ──
@@ -581,7 +584,7 @@ def run_replay(trace_path, start_tick=0, num_ticks=None, speed=1.0):
 
     # Sesi radar baru (§15.10): tiap replay START → controller reset state,
     # jadi run A vs run B (replay-vs-replay) mulai dgn controller bersih.
-    _write_session_marker('replay')
+    session_id = _write_session_marker('replay')
 
     manifest_path = _trace_manifest_path(trace_path)
     if not os.path.exists(manifest_path):
@@ -643,7 +646,7 @@ def run_replay(trace_path, start_tick=0, num_ticks=None, speed=1.0):
             # Tulis compact (parse→dump) via pola tmp + os.replace yang SAMA
             # dengan live (memuaskan guard JSONDecodeError controller).
             with open(tmp_filename, 'w') as f:
-                json.dump(snapshot, f)
+                json.dump({**snapshot, "tick": tick, "session_id": session_id}, f)
             os.replace(tmp_filename, json_filename)
             injected += 1
             print(f"[REPLAY] tick {tick:>5}  →  {json_filename}  "

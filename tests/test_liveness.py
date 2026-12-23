@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import networkx as nx
-from ryu.ofproto import ofproto_v1_3 as ofp, ofproto_v1_3_parser as ofp_parser
+from sdn import new_lock, ofproto_v1_3 as ofp, ofproto_v1_3_parser as ofp_parser
 
 import controller as ctl
 import constellation as C
@@ -20,6 +20,7 @@ import constellation as C
 def make():
     c = ctl.StarlinkController.__new__(ctl.StarlinkController)
     c.logger = logging.getLogger('t')
+    c._lock = new_lock()
     c.datapaths, c.connected, c.missed_echo = {}, {}, {}
     c.MAX_MISSED_ECHO = 5
     c.G, c.dead_links, c.dead_ports = nx.Graph(), set(), set()

@@ -1,16 +1,14 @@
-from ryu.base import app_manager
-from ryu.controller import ofp_event
-from ryu.controller.handler import CONFIG_DISPATCHER, MAIN_DISPATCHER, DEAD_DISPATCHER, set_ev_cls
-from ryu.ofproto import ofproto_v1_3
-from ryu.lib import hub
-from ryu.topology import event, switches
-from ryu.topology.api import get_switch, get_link
+from sdn import (App, CONFIG_DISPATCHER, DEAD_DISPATCHER, MAIN_DISPATCHER,
+                 event, hub, new_lock, ofp_event, ofproto_v1_3, set_ev_cls,
+                 switches)      # Ryu atau OS-Ken, tergantung lingkungan
+import functools
 import networkx as nx
 import json
 import math
 import os
 import subprocess
 import time
+from collections import deque
 
 # ── infra/replay §13.7: sumber tunggal logika handover (LANGKAH 1-3 §6). ──
 # Dipakai controller (wrapper calculate_handover_points) & harness offline.
@@ -24,7 +22,16 @@ import pop_routing          # aturan flow mode tiga dish
 import sat_versions         # batas ISL per versi satelit
 import tc_batch   # TC_MODE=batch: satu proses `tc -batch` per tick (sim/satellite-versions)
 
-class StarlinkController(app_manager.RyuApp):
+def _locked(method):
+    """Jalankan method sambil memegang self._lock."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
+class StarlinkController(App):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
 
     # Radar LDDP
@@ -33,6 +40,8 @@ class StarlinkController(app_manager.RyuApp):
     def __init__(self, *args, **kwargs):
         super(StarlinkController, self).__init__(*args, **kwargs)
 
+        # Menjaga state di bawah ini saat loop dan handler berjalan serentak.
+        self._lock = new_lock()
         # Sesi Switch s1-s9
         self.datapaths = {}
         # Inisialisasi Grafik Mesh Jaringan
@@ -51,6 +60,12 @@ class StarlinkController(app_manager.RyuApp):
         self.force_handover = False
         # Token sesi radar terakhir (§15.10): berubah → reset state routing
         self._last_session = None
+        # Untuk dashboard (api.py), tidak memengaruhi routing
+        self.started_at = time.time()
+        self.state_written = False
+        self.handover_events = deque(maxlen=50)
+        self._handover_seq = 0
+        self._last_attachment = {}
 
         # ─── CHANGE ①+⑤: State aktif untuk make-before-break handover ───────
         self.active_ingress = None
@@ -191,6 +206,7 @@ class StarlinkController(app_manager.RyuApp):
             return {}
 
     @set_ev_cls(ofp_event.EventOFPEchoReply, MAIN_DISPATCHER)
+    @_locked
     def echo_reply_handler(self, ev):
         """Telinga untuk menangkap balasan Heartbeat dari satellite"""
         datapath = ev.msg.datapath
@@ -204,6 +220,7 @@ class StarlinkController(app_manager.RyuApp):
             self.force_handover = True      # pasang ulang flow rute
 
     @set_ev_cls(ofp_event.EventOFPSwitchFeatures, CONFIG_DISPATCHER)
+    @_locked
     def switch_features_handler(self, ev):
         """Fungsi dipanggil otomatis setiap s1-s9 terhubung ke controller"""
         datapath = ev.msg.datapath
@@ -213,6 +230,7 @@ class StarlinkController(app_manager.RyuApp):
         self._register_switch(datapath)
 
     @set_ev_cls(ofp_event.EventOFPStateChange, DEAD_DISPATCHER)
+    @_locked
     def switch_disconnect_handler(self, ev):
         """TCP ke switch benar-benar putus: lupakan switch itu."""
         datapath = ev.datapath
@@ -263,6 +281,7 @@ class StarlinkController(app_manager.RyuApp):
             self.logger.info(f"🛡️ [ANTI-BOCOR] Default-DROP terpasang di {len(sewilayah) - 1} port ISL s{dpid}")
 
     @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
+    @_locked
     def link_delete_handler(self, ev):
         """Telinga untuk mendengarkan jika ada kabel laser antar-satelit yang putus"""
         src = ev.link.src.dpid
@@ -277,6 +296,7 @@ class StarlinkController(app_manager.RyuApp):
         self.logger.debug(f"[RADAR LLDP] LLDP s{src} <---> s{dst} kedaluwarsa (diabaikan)")
 
     @set_ev_cls(event.EventLinkAdd, MAIN_DISPATCHER)
+    @_locked
     def link_add_handler(self, ev):
         """Telinga untuk mendengarkan jika ada kabel laser antar-satelit yang pulih.
 
@@ -312,6 +332,7 @@ class StarlinkController(app_manager.RyuApp):
             self.force_handover = True
 
     @set_ev_cls(event.EventSwitchLeave, MAIN_DISPATCHER)
+    @_locked
     def switch_leave_handler(self, ev):
         """Telinga untuk mendengarkan jika ada Switch/Satelit yang mati total"""
         switch_id = ev.switch.dp.id
@@ -321,6 +342,7 @@ class StarlinkController(app_manager.RyuApp):
             del self.datapaths[switch_id]
 
     @set_ev_cls(ofp_event.EventOFPPortStatus, MAIN_DISPATCHER)
+    @_locked
     def port_status_handler(self, ev):
         """Telinga untuk mendengarkan jika ada Port yang mati"""
         msg = ev.msg
@@ -368,6 +390,7 @@ class StarlinkController(app_manager.RyuApp):
             hub.sleep(2)
             self._heartbeat_step()
 
+    @_locked
     def _heartbeat_step(self):
         """Satu putaran heartbeat.
 
@@ -435,8 +458,27 @@ class StarlinkController(app_manager.RyuApp):
         )
         # ─────────────────────────────────────────────────────────────────────
 
+        satelit = self.ephemeris_data.get('satellites', {})
+        self._record_handovers({
+            ('ut1', 'ingress'): self.active_ingress,
+            ('ut1', 'egress'): self.active_egress,
+            ('ut2', 'ingress'): self.active_ingress_ut2,
+            ('ut2', 'egress'): self.active_egress_ut2,
+            **({('ut3', 'ingress'): (self.path_tiga.get(3) or [None])[0],
+                ('ut3', 'egress'): (self.path_tiga.get(3) or [None])[-1]}
+               if C.TIGA_DISH else {}),
+        } if routing_mode != "no-satellite" else {}, now)
+
         state = {
             "timestamp": now,
+            "controller_started_at": self.started_at,
+            # Tick radar yang menghasilkan state ini, dan nama satelit per slot
+            # pada tick itu (slot bisa berganti satelit di tick berikutnya).
+            "mesh_tick": self.ephemeris_data.get('tick'),
+            "mesh_session_id": self.ephemeris_data.get('session_id'),
+            "slot_names": {s: d['name'] for s, d in satelit.items()},
+            "isl_model": self.ISL_MODEL,
+            "handover_events": list(self.handover_events),
             "ingress": ingress,
             "egress": egress,
             "active_route": best_path,
@@ -476,6 +518,36 @@ class StarlinkController(app_manager.RyuApp):
         with open(tmp, 'w') as f:
             json.dump(state, f, indent=2)
         os.replace(tmp, "controller_state.json")
+        self.state_written = True
+
+    def _record_handovers(self, attachment, now):
+        """Catat pergantian satelit per terminal sejak state terakhir ditulis."""
+        satelit = self.ephemeris_data.get('satellites', {})
+        for terminal, role in {**self._last_attachment, **attachment}:
+            s_id = attachment.get((terminal, role))
+            new = satelit[s_id]['name'] if s_id in satelit else None
+            old = self._last_attachment.get((terminal, role))
+            if new == old:
+                continue
+            self._last_attachment[(terminal, role)] = new
+            self._handover_seq += 1
+            self.handover_events.append({
+                "id": self._handover_seq, "timestamp": now,
+                "mesh_tick": self.ephemeris_data.get('tick'),
+                "terminal": terminal, "role": role,
+                "from": old, "to": new, "to_slot": s_id})
+
+    def _write_heartbeat(self):
+        """Tanda loop simulasi hidup, juga saat data radar diam."""
+        beat = {"timestamp": time.time(), "started_at": self.started_at,
+                "state_written": self.state_written}
+        tmp = "controller_heartbeat.json.tmp"
+        try:
+            with open(tmp, 'w') as f:
+                json.dump(beat, f)
+            os.replace(tmp, "controller_heartbeat.json")
+        except OSError as e:
+            self.logger.warning(f"Gagal menulis heartbeat: {e}")
 
     def _read_session_marker(self):
         """Token sesi radar (radar_session.json). None bila tak ada/rusak.
@@ -486,6 +558,7 @@ class StarlinkController(app_manager.RyuApp):
         except (OSError, json.JSONDecodeError, ValueError):
             return None
 
+    @_locked
     def _reset_routing_state(self):
         """Reset pointer routing IN-MEMORY ke kondisi __init__ (§15.10).
 
@@ -560,6 +633,7 @@ class StarlinkController(app_manager.RyuApp):
             del self.flow_terpasang[(dpid, in_port, ip)]
         return len(tambah), len(hapus)
 
+    @_locked
     def _tick_tiga_dish(self):
         """Satu tick mode tiga dish: rute per wilayah, samakan flow, tulis state."""
         satelit = self.ephemeris_data['satellites']
@@ -615,6 +689,176 @@ class StarlinkController(app_manager.RyuApp):
         self.write_state(self.active_ingress, self.active_egress, jalur1,
                          routing_mode=mode)
 
+    @_locked
+    def _tick_dua_dish(self):
+        """Satu tick mode dua dish: pilih rute, pasang flow, tulis state."""
+        (ingress_sat, ingress_name,
+         ingress_ut2, ingress_ut2_name,
+         egress_sat, egress_name,
+         sat_path_ut1, sat_path_ut2) = self.calculate_handover_points()
+
+        all_sat_names = {
+            data['name']
+            for data in self.ephemeris_data['satellites'].values()
+        }
+
+        for attr in ('active_ingress_name', 'active_egress_name',
+                     'active_ingress_ut2_name'):
+            val = getattr(self, attr)
+            if val and val not in all_sat_names:
+                self.logger.warning(f"⚠ [STALE] {attr}={val} hilang dari ephemeris — paksa handover")
+                setattr(self, attr, None)
+                self.force_handover = True
+
+        # ── QCS1 FIX [TAMBAHAN BARU]: Deteksi kondisi bent-pipe ──────────
+        # Bent-pipe terjadi ketika ingress == egress, artinya hanya ada
+        # satu satelit yang tersedia di atas horizon saat ini.
+        # Kondisi ini HARUS dideteksi sebelum logika handover agar
+        # routing_mode yang benar ditulis ke controller_state.json.
+        # ── OPSI B + Poin 3: Tentukan routing mode & no-satellite ──
+        # UT1 dianggap "no-route" jika Dijkstra tidak menemukan path
+        # (tidak ada satelit elevasi ≥25° ATAU graph terputus ke GW).
+        ut1_has_route = bool(sat_path_ut1)
+        ut2_has_route = bool(sat_path_ut2)
+
+        # Bent-pipe: path hanya 1 satelit (ingress == egress)
+        ut1_bent = ut1_has_route and len(sat_path_ut1) == 1
+        ut2_bent = ut2_has_route and len(sat_path_ut2) == 1
+
+        if not ut1_has_route:
+            self.logger.error("🛑 [NO-SAT UT1] Tidak ada satelit melayani UT1 / tak terhubung ke GW")
+        if not ut2_has_route:
+            self.logger.error("🛑 [NO-SAT UT2] Tidak ada satelit melayani UT2 / tak terhubung ke GW")
+
+        if ut1_bent:
+            self.logger.warning(f"⚠ [BENT-PIPE UT1] Single satellite {ingress_name} ({ingress_sat})")
+        if ut2_bent:
+            self.logger.warning(f"⚠ [BENT-PIPE UT2] Single satellite {ingress_ut2_name} ({ingress_ut2})")
+
+        # routing_mode global untuk frontend (prioritas UT1)
+        if not ut1_has_route and not ut2_has_route:
+            routing_mode = "no-satellite"
+        elif ut1_bent or ut2_bent:
+            routing_mode = "bent-pipe"
+        else:
+            routing_mode = "multi-hop"
+        # ─────────────────────────────────────────────────────────────────
+
+        # ── Deteksi handover: bandingkan ingress & egress KEDUA UT ──
+        handover_needed = (
+            ingress_name      != self.active_ingress_name      or
+            egress_name       != self.active_egress_name       or
+            ingress_ut2_name  != self.active_ingress_ut2_name  or
+            self.force_handover
+        )
+        self.force_handover = False
+
+        # Reroute ISL: path berubah (atau hilang/pulih) tanpa handover.
+        path_changed = self.PATH_REINSTALL and (
+            (sat_path_ut1 or []) != self.active_path or
+            (sat_path_ut2 or []) != self.active_path_ut2)
+        reroute_only = path_changed and not handover_needed
+
+        # Minimal salah satu UT harus punya rute agar ada yang di-install;
+        # bila path berubah menjadi kosong, tetap masuk untuk isolasi.
+        if ((ut1_has_route or ut2_has_route or path_changed)
+                and (handover_needed or path_changed)):
+            # Klasifikasi tipe handover (berbasis UT1 untuk label utama)
+            ingress_changed = (ingress_name != self.active_ingress_name) and self.active_ingress_name
+            egress_changed  = (egress_name  != self.active_egress_name)  and self.active_egress_name
+            if ingress_changed and egress_changed:
+                hw_event_type = 'FULL'
+            elif ingress_changed:
+                hw_event_type = 'INGRESS'
+            elif egress_changed:
+                hw_event_type = 'EGRESS'
+            else:
+                hw_event_type = 'RELAY'
+
+            if reroute_only:
+                # Hanya jalur ISL yang berganti: tak ada akuisisi beam,
+                # jadi tak ada loss transient.
+                self.logger.info("🔁 [REROUTE] path ISL berubah — pasang ulang flow")
+            else:
+                self.logger.info(
+                    f"🔀 [HANDOVER/{hw_event_type}] "
+                    f"UT1: {self.active_ingress_name}→{ingress_name} | "
+                    f"UT2: {self.active_ingress_ut2_name}→{ingress_ut2_name} | "
+                    f"EGRESS(shared): {self.active_egress_name}→{egress_name}"
+                )
+
+                self.handover_transient_until = time.time() + self.TRANSIENT_DURATION
+                self.handover_transient_type  = hw_event_type
+
+            # ── STEP 1 — MAKE: install pipe baru (IN_PORT matching) ──
+            # UT1 pipe: naik bawa {.254, .2}, turun bawa .1
+            # UT2 pipe: naik bawa {.254, .1}, turun bawa .2
+            if sat_path_ut1:
+                self._install_satellite_pipe(
+                    sat_path_ut1, access_port=1,
+                    up_dsts=('10.0.0.254', '10.0.0.2'), down_dst='10.0.0.1')
+            if sat_path_ut2:
+                self._install_satellite_pipe(
+                    sat_path_ut2, access_port=3,
+                    up_dsts=('10.0.0.254', '10.0.0.1'), down_dst='10.0.0.2')
+
+            # Egress SHARED: kedua UT pakai egress yang sama.
+            # egp1==egp2 di _install_antenna_flows_v2 → hairpin
+            # otomatis pakai OFPP_IN_PORT (same-port reflect).
+            # ── ARAH 2 (Bagian 1): Guard path — kirim None jika path
+            # kosong agar antena UT TIDAK diarahkan ke ingress buntu
+            # (mencegah paket bocor ke satelit tak-reachable).
+            # Egress per UT = ujung path-nya. Normalnya sama dengan egress
+            # shared; beda hanya bila ingress tanpa ISL turun langsung (bent-pipe).
+            egress_ut1 = sat_path_ut1[-1] if sat_path_ut1 else egress_sat
+            egress_ut2 = sat_path_ut2[-1] if sat_path_ut2 else egress_sat
+            self._install_antenna_flows_v2(
+                ingress_sat if sat_path_ut1 else None, egress_ut1,
+                ingress_ut2 if sat_path_ut2 else None, egress_ut2)
+
+            hub.sleep(0.1)
+
+            # ── STEP 2 — BREAK: hapus HANYA node yang tak lagi dipakai ──
+            old_nodes = set(self.active_path) | set(self.active_path_ut2)
+            new_nodes = set(sat_path_ut1 or []) | set(sat_path_ut2 or [])
+            for node in (old_nodes - new_nodes):
+                nid = int(node[1:])
+                if nid in self.datapaths:
+                    self.logger.info(f"🧹 [CLEANUP] Hapus flow stale dari {node}")
+                    self._clear_flows_on_switch(self.datapaths[nid])
+
+            # ── ARAH 2 (Bagian 2): Isolasi UT yang tak punya rute ──
+            # Jika sebuah UT kehilangan rute (path kosong), putus total
+            # agar paket tidak bocor lewat flow lama / port fisik.
+            if not ut1_has_route:
+                self._clear_ut_flows(1)
+            if not ut2_has_route:
+                self._clear_ut_flows(2)
+
+            # ── Update state ─────────────────────────────────────
+            self.active_ingress          = ingress_sat
+            self.active_egress           = egress_ut1
+            self.active_ingress_name     = ingress_name
+            self.active_egress_name      = egress_name
+            self.active_path             = sat_path_ut1 or []
+            self.active_ingress_ut2      = ingress_ut2
+            self.active_ingress_ut2_name = ingress_ut2_name
+            self.active_egress_ut2       = egress_ut2
+            self.active_egress_ut2_name  = egress_name       # SHARED
+            self.active_path_ut2         = sat_path_ut2 or []
+            self.active_routing_mode     = routing_mode
+
+            self.write_state(ingress_sat, egress_sat,
+                             sat_path_ut1 or [], routing_mode=routing_mode)
+
+        elif ut1_has_route or ut2_has_route:
+            # Tidak ada handover, tulis state terkini
+            self.write_state(ingress_sat, egress_sat,
+                             self.active_path, routing_mode=routing_mode)
+        else:
+            # Poin 3: kedua UT tidak punya rute
+            self.write_state(None, None, [], routing_mode="no-satellite")
+
     def _simulation_loop(self):
         """Jantung dari Dynamic Routing dengan Make-Before-Break handover."""
         hub.sleep(5)
@@ -626,6 +870,7 @@ class StarlinkController(app_manager.RyuApp):
         tick = 0
 
         while True:
+            self._write_heartbeat()
             # ── Reset state saat SESI RADAR BARU (find_satellites restart, §15.10) ──
             # Dicek SEBELUM skip-idle agar reset terjadi walau mesh masih stale
             # (find_satellites baru start, mesh belum ditulis). Reset in-memory
@@ -683,173 +928,7 @@ class StarlinkController(app_manager.RyuApp):
                 tick += 1
                 continue
 
-            (ingress_sat, ingress_name,
-             ingress_ut2, ingress_ut2_name,
-             egress_sat, egress_name,
-             sat_path_ut1, sat_path_ut2) = self.calculate_handover_points()
-
-            all_sat_names = {
-                data['name']
-                for data in self.ephemeris_data['satellites'].values()
-            }
-
-            for attr in ('active_ingress_name', 'active_egress_name',
-                         'active_ingress_ut2_name'):
-                val = getattr(self, attr)
-                if val and val not in all_sat_names:
-                    self.logger.warning(f"⚠ [STALE] {attr}={val} hilang dari ephemeris — paksa handover")
-                    setattr(self, attr, None)
-                    self.force_handover = True
-
-            # ── QCS1 FIX [TAMBAHAN BARU]: Deteksi kondisi bent-pipe ──────────
-            # Bent-pipe terjadi ketika ingress == egress, artinya hanya ada
-            # satu satelit yang tersedia di atas horizon saat ini.
-            # Kondisi ini HARUS dideteksi sebelum logika handover agar
-            # routing_mode yang benar ditulis ke controller_state.json.
-            # ── OPSI B + Poin 3: Tentukan routing mode & no-satellite ──
-            # UT1 dianggap "no-route" jika Dijkstra tidak menemukan path
-            # (tidak ada satelit elevasi ≥25° ATAU graph terputus ke GW).
-            ut1_has_route = bool(sat_path_ut1)
-            ut2_has_route = bool(sat_path_ut2)
-
-            # Bent-pipe: path hanya 1 satelit (ingress == egress)
-            ut1_bent = ut1_has_route and len(sat_path_ut1) == 1
-            ut2_bent = ut2_has_route and len(sat_path_ut2) == 1
-
-            if not ut1_has_route:
-                self.logger.error("🛑 [NO-SAT UT1] Tidak ada satelit melayani UT1 / tak terhubung ke GW")
-            if not ut2_has_route:
-                self.logger.error("🛑 [NO-SAT UT2] Tidak ada satelit melayani UT2 / tak terhubung ke GW")
-
-            if ut1_bent:
-                self.logger.warning(f"⚠ [BENT-PIPE UT1] Single satellite {ingress_name} ({ingress_sat})")
-            if ut2_bent:
-                self.logger.warning(f"⚠ [BENT-PIPE UT2] Single satellite {ingress_ut2_name} ({ingress_ut2})")
-
-            # routing_mode global untuk frontend (prioritas UT1)
-            if not ut1_has_route and not ut2_has_route:
-                routing_mode = "no-satellite"
-            elif ut1_bent or ut2_bent:
-                routing_mode = "bent-pipe"
-            else:
-                routing_mode = "multi-hop"
-            # ─────────────────────────────────────────────────────────────────
-
-            # ── Deteksi handover: bandingkan ingress & egress KEDUA UT ──
-            handover_needed = (
-                ingress_name      != self.active_ingress_name      or
-                egress_name       != self.active_egress_name       or
-                ingress_ut2_name  != self.active_ingress_ut2_name  or
-                self.force_handover
-            )
-            self.force_handover = False
-
-            # Reroute ISL: path berubah (atau hilang/pulih) tanpa handover.
-            path_changed = self.PATH_REINSTALL and (
-                (sat_path_ut1 or []) != self.active_path or
-                (sat_path_ut2 or []) != self.active_path_ut2)
-            reroute_only = path_changed and not handover_needed
-
-            # Minimal salah satu UT harus punya rute agar ada yang di-install;
-            # bila path berubah menjadi kosong, tetap masuk untuk isolasi.
-            if ((ut1_has_route or ut2_has_route or path_changed)
-                    and (handover_needed or path_changed)):
-                # Klasifikasi tipe handover (berbasis UT1 untuk label utama)
-                ingress_changed = (ingress_name != self.active_ingress_name) and self.active_ingress_name
-                egress_changed  = (egress_name  != self.active_egress_name)  and self.active_egress_name
-                if ingress_changed and egress_changed:
-                    hw_event_type = 'FULL'
-                elif ingress_changed:
-                    hw_event_type = 'INGRESS'
-                elif egress_changed:
-                    hw_event_type = 'EGRESS'
-                else:
-                    hw_event_type = 'RELAY'
-
-                if reroute_only:
-                    # Hanya jalur ISL yang berganti: tak ada akuisisi beam,
-                    # jadi tak ada loss transient.
-                    self.logger.info("🔁 [REROUTE] path ISL berubah — pasang ulang flow")
-                else:
-                    self.logger.info(
-                        f"🔀 [HANDOVER/{hw_event_type}] "
-                        f"UT1: {self.active_ingress_name}→{ingress_name} | "
-                        f"UT2: {self.active_ingress_ut2_name}→{ingress_ut2_name} | "
-                        f"EGRESS(shared): {self.active_egress_name}→{egress_name}"
-                    )
-
-                    self.handover_transient_until = time.time() + self.TRANSIENT_DURATION
-                    self.handover_transient_type  = hw_event_type
-
-                # ── STEP 1 — MAKE: install pipe baru (IN_PORT matching) ──
-                # UT1 pipe: naik bawa {.254, .2}, turun bawa .1
-                # UT2 pipe: naik bawa {.254, .1}, turun bawa .2
-                if sat_path_ut1:
-                    self._install_satellite_pipe(
-                        sat_path_ut1, access_port=1,
-                        up_dsts=('10.0.0.254', '10.0.0.2'), down_dst='10.0.0.1')
-                if sat_path_ut2:
-                    self._install_satellite_pipe(
-                        sat_path_ut2, access_port=3,
-                        up_dsts=('10.0.0.254', '10.0.0.1'), down_dst='10.0.0.2')
-
-                # Egress SHARED: kedua UT pakai egress yang sama.
-                # egp1==egp2 di _install_antenna_flows_v2 → hairpin
-                # otomatis pakai OFPP_IN_PORT (same-port reflect).
-                # ── ARAH 2 (Bagian 1): Guard path — kirim None jika path
-                # kosong agar antena UT TIDAK diarahkan ke ingress buntu
-                # (mencegah paket bocor ke satelit tak-reachable).
-                # Egress per UT = ujung path-nya. Normalnya sama dengan egress
-                # shared; beda hanya bila ingress tanpa ISL turun langsung (bent-pipe).
-                egress_ut1 = sat_path_ut1[-1] if sat_path_ut1 else egress_sat
-                egress_ut2 = sat_path_ut2[-1] if sat_path_ut2 else egress_sat
-                self._install_antenna_flows_v2(
-                    ingress_sat if sat_path_ut1 else None, egress_ut1,
-                    ingress_ut2 if sat_path_ut2 else None, egress_ut2)
-
-                hub.sleep(0.1)
-
-                # ── STEP 2 — BREAK: hapus HANYA node yang tak lagi dipakai ──
-                old_nodes = set(self.active_path) | set(self.active_path_ut2)
-                new_nodes = set(sat_path_ut1 or []) | set(sat_path_ut2 or [])
-                for node in (old_nodes - new_nodes):
-                    nid = int(node[1:])
-                    if nid in self.datapaths:
-                        self.logger.info(f"🧹 [CLEANUP] Hapus flow stale dari {node}")
-                        self._clear_flows_on_switch(self.datapaths[nid])
-
-                # ── ARAH 2 (Bagian 2): Isolasi UT yang tak punya rute ──
-                # Jika sebuah UT kehilangan rute (path kosong), putus total
-                # agar paket tidak bocor lewat flow lama / port fisik.
-                if not ut1_has_route:
-                    self._clear_ut_flows(1)
-                if not ut2_has_route:
-                    self._clear_ut_flows(2)
-
-                # ── Update state ─────────────────────────────────────
-                self.active_ingress          = ingress_sat
-                self.active_egress           = egress_ut1
-                self.active_ingress_name     = ingress_name
-                self.active_egress_name      = egress_name
-                self.active_path             = sat_path_ut1 or []
-                self.active_ingress_ut2      = ingress_ut2
-                self.active_ingress_ut2_name = ingress_ut2_name
-                self.active_egress_ut2       = egress_ut2
-                self.active_egress_ut2_name  = egress_name       # SHARED
-                self.active_path_ut2         = sat_path_ut2 or []
-                self.active_routing_mode     = routing_mode
-
-                self.write_state(ingress_sat, egress_sat,
-                                 sat_path_ut1 or [], routing_mode=routing_mode)
-
-            elif ut1_has_route or ut2_has_route:
-                # Tidak ada handover, tulis state terkini
-                self.write_state(ingress_sat, egress_sat,
-                                 self.active_path, routing_mode=routing_mode)
-            else:
-                # Poin 3: kedua UT tidak punya rute
-                self.write_state(None, None, [], routing_mode="no-satellite")
-
+            self._tick_dua_dish()
             tick += 1
 
     def _install_satellite_pipe(self, sat_path, access_port, up_dsts, down_dst, priority=20):
@@ -1114,6 +1193,13 @@ class StarlinkController(app_manager.RyuApp):
         return (interface_name, netem_args)
 
     def update_network_graph(self):
+        """Bangun graph ISL dan terapkan netem. `tc` jalan di luar lock."""
+        tc_commands, status = self._build_graph()
+        self._run_tc_batch(tc_commands)
+        self.logger.info(status)
+
+    @_locked
+    def _build_graph(self):
         self.G.clear()
 
         for s_name in C.sat_ids():
@@ -1247,9 +1333,7 @@ class StarlinkController(app_manager.RyuApp):
         if C.TIGA_DISH:
             tc_commands = (pop_routing.buang_interface_tak_ada(tc_commands)
                            + self._tc_wilayah_penang(is_transient, hw_type))
-        self._run_tc_batch(tc_commands)
-
-        self.logger.info(
+        return tc_commands, (
             f"Network Graph Updated. Links: {self.G.number_of_edges()} | "
             f"Transient: {'AKTIF ('+hw_type+')' if is_transient else 'OFF'}")
 

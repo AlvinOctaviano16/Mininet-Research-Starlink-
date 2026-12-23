@@ -29,7 +29,8 @@
 #   Motivasi: run anomali (mis. run-B RTT drift) tak bisa didiagnosis bila log
 #   hilang. Semua restart dalam satu sesi menumpuk di satu file.
 
-RYU_BIN="/home/octaviano16/Downloads/ryu-env-39/bin/ryu-manager"
+RYU_BIN="${RYU_BIN:-/home/octaviano16/Downloads/ryu-env-39/bin/ryu-manager}"
+OSKEN_PYTHON="${OSKEN_PYTHON:-env-osken/bin/python}"    # hanya untuk --osken
 CONTROLLER="controller.py"
 MAX_RESTARTS=5
 RESTART_DELAY=2
@@ -101,31 +102,43 @@ for arg in "$@"; do
     esac
 done
 
+# Flag --osken → jalankan di OS-Ken (requirements-osken.txt), bukan Ryu.
+# Jangan campur hasil Ryu dan OS-Ken dalam satu perbandingan eksperimen.
+FRAMEWORK=ryu
+RUN_CMD=("$RYU_BIN" --observe-links "$CONTROLLER")
+for arg in "$@"; do
+    if [ "$arg" = "--osken" ]; then
+        FRAMEWORK=os-ken
+        RUN_CMD=("$OSKEN_PYTHON" run_osken.py --observe-links)
+        echo "[WATCHDOG] Framework controller: OS-Ken."
+    fi
+done
+
 # Log per-sesi: satu file untuk seluruh sesi (semua restart append ke sini).
 mkdir -p logs
 LOGFILE="logs/controller_$(date +%Y%m%d-%H%M%S).log"
-echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version}, HANDOVER_LOSS=${HANDOVER_LOSS:-1}, DISH=${DISH:-off}, DISH1=${DISH1:--}, DISH2=${DISH2:--}, TIGA_DISH=${TIGA_DISH:-0}, DISH3=${DISH3:--})"
+echo "[WATCHDOG] Log sesi → $LOGFILE  (FRAMEWORK=$FRAMEWORK, NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version}, HANDOVER_LOSS=${HANDOVER_LOSS:-1}, DISH=${DISH:-off}, DISH1=${DISH1:--}, DISH2=${DISH2:--}, TIGA_DISH=${TIGA_DISH:-0}, DISH3=${DISH3:--})"
 
 restart_count=0
 
 while [ $restart_count -lt $MAX_RESTARTS ]; do
-    echo "[WATCHDOG] Memulai ryu-manager (restart ke-$restart_count)..." | tee -a "$LOGFILE"
-    # tee → output ke terminal DAN file. PIPESTATUS[0] = exit-code ryu-manager
+    echo "[WATCHDOG] Memulai controller (restart ke-$restart_count)..." | tee -a "$LOGFILE"
+    # tee → output ke terminal DAN file. PIPESTATUS[0] = exit-code controller
     # (BUKAN tee, yg selalu 0) — wajib agar logika restart watchdog tetap benar.
-    $RYU_BIN --observe-links $CONTROLLER 2>&1 | tee -a "$LOGFILE"
+    "${RUN_CMD[@]}" 2>&1 | tee -a "$LOGFILE"
     exit_code=${PIPESTATUS[0]}
 
     if [ $exit_code -eq 0 ]; then
-        echo "[WATCHDOG] ryu-manager berhenti normal (exit 0). Tidak restart."
+        echo "[WATCHDOG] controller berhenti normal (exit 0). Tidak restart."
         break
     fi
 
     restart_count=$((restart_count + 1))
-    echo "[WATCHDOG] ryu-manager crash (exit $exit_code). Restart dalam ${RESTART_DELAY}s... ($restart_count/$MAX_RESTARTS)"
+    echo "[WATCHDOG] controller crash (exit $exit_code). Restart dalam ${RESTART_DELAY}s... ($restart_count/$MAX_RESTARTS)"
     sleep $RESTART_DELAY
 done
 
 if [ $restart_count -ge $MAX_RESTARTS ]; then
-    echo "[WATCHDOG] GAGAL: ryu-manager crash $MAX_RESTARTS kali berturut-turut. Berhenti."
+    echo "[WATCHDOG] GAGAL: controller crash $MAX_RESTARTS kali berturut-turut. Berhenti."
     exit 1
 fi

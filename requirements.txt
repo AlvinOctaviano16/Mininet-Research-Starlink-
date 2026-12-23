@@ -1,19 +1,20 @@
 # requirements.txt — dependency untuk virtualenv PROYEK (env/), Python 3.14.
 #
 # CATATAN: ini HANYA untuk env/ (radar, API, tools analisis). Ryu controller
-# pakai virtualenv TERPISAH ~/Downloads/ryu-env-39/ (Python 3.9) — JANGAN
-# campur. Mininet dipasang system-wide (bukan di sini).
+# pakai virtualenv TERPISAH ~/Downloads/ryu-env-39/ (Python 3.9, lihat
+# requirements-ryu.txt), OS-Ken pakai env-osken/ (requirements-osken.txt) —
+# JANGAN campur. Mininet dipasang system-wide (bukan di sini).
 #
 # Pulihkan env/ (mis. bila terhapus):
 #   python3 -m venv env
 #   source env/bin/activate
 #   pip install -r requirements.txt
 #
-# Versi di-pin ke yang terbukti jalan 12 Jul 2026.
+# networkx sengaja tetap 3.6.1 agar hasil offline lama sebanding.
 
 skyfield==1.54          # radar TLE/SGP4 (find_satellites.py)
-fastapi==0.139.0        # REST API (api.py)
-uvicorn==0.51.0         # server ASGI untuk api.py
+fastapi==0.168.4        # REST API (api.py)
+uvicorn==0.58.0         # server ASGI untuk api.py
 networkx==3.6.1         # graph ISL (topology/handover/replay_harness/analyze_order_sensitivity)
 matplotlib==3.11.0      # plot (compare_visualizer, tests/visualizer)
 pandas==3.0.3           # tests/visualizer

@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import constellation as C
 C.aktifkan_tiga_dish()
 
-from ryu.ofproto import ofproto_v1_3 as ofp, ofproto_v1_3_parser as ofp_parser
+from sdn import ofproto_v1_3 as ofp, ofproto_v1_3_parser as ofp_parser
 
 import controller as ctl
 import pop_routing

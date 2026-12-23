@@ -1,0 +1,7 @@
+# requirements-osken.txt — controller di OS-Ken (`run_controller.sh --osken`).
+#
+#   python3 -m venv env-osken
+#   env-osken/bin/pip install -r requirements-osken.txt
+
+os-ken==5.0.0
+networkx==3.6.1         # sama dengan harness offline (requirements.txt)
