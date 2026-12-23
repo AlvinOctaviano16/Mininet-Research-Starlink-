@@ -28,6 +28,9 @@ export function uniqueLinks(pairs) {
     return [...seen.values()];
 }
 
+/** [[dpid, port]] dari controller; termasuk port ke dish dan gateway. */
+const deadPortNames = ports => (ports || []).map(([dpid, port]) => `s${dpid}-eth${port}`);
+
 function parseSatellites(raw) {
     const sats = {};
     for (const [id, sat] of Object.entries(raw || {})) {
@@ -138,6 +141,7 @@ export function fromLegacy(satData, stateData) {
         terminals: finishTerminals(terminals, sites.gateways, sats, stateData.dish),
         links: ctrlOnline ? uniqueLinks(stateData.active_isl_edges) : [],
         deadLinks: ctrlOnline ? uniqueLinks(stateData.dead_links) : [],
+        deadPorts: ctrlOnline ? deadPortNames(stateData.dead_ports) : [],
         events: null,
     };
 }
@@ -179,6 +183,7 @@ export function fromSnapshot(s) {
         terminals: finishTerminals(terminals, gateways, sats, net?.dish),
         links: uniqueLinks(net?.active_isl_edges),
         deadLinks: uniqueLinks(net?.dead_links),
+        deadPorts: deadPortNames(net?.dead_ports),
         events: Array.isArray(s.handover_events) ? s.handover_events : null,
     };
 }

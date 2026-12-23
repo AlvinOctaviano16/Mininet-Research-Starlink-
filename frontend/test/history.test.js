@@ -67,17 +67,21 @@ describe('tick', () => {
 
 describe('controller tertinggal', () => {
     const at = (inSync, tickLag, tickSession = 1) => ({ inSync, tickLag, tickSession });
-    it('beda tick sesaat bukan peringatan; 5 detik terus-menerus adalah peringatan', () => {
+    it('API lama: basi sesaat bukan peringatan; lebih dari 5 detik adalah peringatan', () => {
         const m = new LagMonitor();
-        expect([0, 2000, 5000].map(t => m.check(at(false, 1), t))).toEqual([false, false, false]);
-        expect(m.check(at(false, 1), 5001)).toBe(true);
-        expect(m.check(at(true, 0), 5500)).toBe(false);
-        expect(m.check(at(false, 1), 6000)).toBe(false);
+        expect([0, 2000, 5000].map(t => m.check(at(false, null), t))).toEqual([false, false, false]);
+        expect(m.check(at(false, null), 5001)).toBe(true);
+        expect(m.check(at(true, null), 5500)).toBe(false);
+        expect(m.check(at(false, null), 6000)).toBe(false);
     });
-    it('selisih lebih dari 5 tick langsung diperingatkan, kecuali sesi baru saja berganti', () => {
+    it('tertinggal 2-5 tick terus-menerus itu wajar (terukur di Mininet, 40 slot)', () => {
+        const m = new LagMonitor();
+        expect([0, 10000, 60000].some(t => m.check(at(false, 5), t))).toBe(false);
+    });
+    it('selisih lebih dari 10 tick diperingatkan, kecuali sesi baru saja berganti', () => {
         const m = new LagMonitor();
         m.check(at(true, 0), 0);
-        expect(m.check(at(false, 6), 6000)).toBe(true);
-        expect(m.check(at(false, 6, 2), 6100)).toBe(false);
+        expect(m.check(at(false, 11), 6000)).toBe(true);
+        expect(m.check(at(false, 11, 2), 6100)).toBe(false);
     });
 });

@@ -71,6 +71,7 @@ describe('snapshot', () => {
         const m = fromSnapshot(snap);
         expect(m.terminals[0]).toMatchObject({ name: 'Dish1 · Gowa', short: 'Dish1', elevationDeg: 40, ingressOnMap: true });
         expect(m.tickLag).toBe(2);
+        expect(fromSnapshot({ ...snap, network: { ...state, dead_ports: [[8, 2]] } }).deadPorts).toEqual(['s8-eth2']);
         expect(m.gateways[0].name).toBe('GS · Makassar');
     });
     it('slot yang sudah berganti satelit tidak memakai elevasi satelit baru', () => {

@@ -131,29 +131,34 @@ export class Panels {
         const [mode, color] = MODES[summary] ?? [DASH, 'dim'];
         setText($('stat-routing-mode'), mode);
         setClass($('stat-routing-mode'), `stat-value ${color}`);
-        setText($('stat-dead-links'), !ctrl ? DASH
-            : model.deadLinks.length ? `${model.deadLinks.length} link putus` : 'Semua normal');
+        const broken = [
+            ...model.deadLinks.map(([a, b]) => linkKey(a, b).replace(':', '↔')), ...model.deadPorts];
+        setText($('stat-dead-links'), !ctrl ? DASH : !broken.length ? 'Semua normal' : [
+            model.deadLinks.length && `${model.deadLinks.length} link`,
+            model.deadPorts.length && `${model.deadPorts.length} port`].filter(Boolean).join(', ') + ' putus');
         setText($('cs-relay'), ctrl ? String(relayCount(model)) : DASH);
         setText($('cs-isl'), ctrl ? String(model.links.length) : DASH);
         setText($('cs-hops'), ctrl ? model.terminals.map(t => hops(t.path)).join(' / ') : DASH);
-        setText($('tick-num'), String(model.tick ?? history.tickCount));
+        setText($('tick-num'), model.radar.status === 'online' ? String(model.tick ?? history.tickCount) : DASH);
+        setText($('tick-lag'), ctrl && model.tickLag > 0 ? ` · rute dari tick ${model.tick - model.tickLag}` : '');
         setText($('tick-missed'), history.missedTicks ? ` · ${history.missedTicks} terlewat` : '');
-        $('hw-dead-row').hidden = !(ctrl && model.deadLinks.length);
-        setText($('hw-dead'), model.deadLinks.map(([a, b]) => linkKey(a, b).replace(':', '↔')).join(', '));
+        $('hw-dead-row').hidden = !(ctrl && broken.length);
+        setText($('hw-dead'), broken.join(', '));
         this.ctrl = ctrl;
     }
 
     #terminal(t) {
         const [ing, mode, path, delay] = ['ingress', 'mode', 'path', 'delay'].map(f => $(`${t.id}-${f}`));
-        setText(ing, t.ingress ? `${t.ingress} · ${deg(t.elevationDeg, 1)}` : DASH);
+        setText(ing, this.ctrl && t.ingress ? `${t.ingress} · ${deg(t.elevationDeg, 1)}` : DASH);
         const [text, , cls] = this.ctrl ? MODES[terminalMode(t)] : [DASH, '', ''];
         setText(mode, text);
         setClass(mode, `ut-v ${cls}`.trim());
-        setText(path, t.path.join(' → ') || DASH);
+        setText(path, (this.ctrl && t.path.join(' → ')) || DASH);
         setText(delay, this.#delay(t));
     }
 
     #delay(t) {
+        if (!this.ctrl) return DASH;
         if (t.path.length === 1) return 'bent-pipe';
         return t.delayMs === null ? DASH : `${t.delayMs.toFixed(2)} ms`;
     }
@@ -161,7 +166,7 @@ export class Panels {
     #egress(model) {
         const rows = model.gateways.map(g => {
             const ids = [...new Set(model.terminals
-                .filter(t => t.gateway === g.id && t.egress).map(t => t.egress))];
+                .filter(t => this.ctrl && t.gateway === g.id && t.egress).map(t => t.egress))];
             const text = ids.map(id => {
                 const sat = model.sats[id];
                 const d = sat?.gw[g.id];

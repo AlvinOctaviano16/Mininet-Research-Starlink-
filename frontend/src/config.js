@@ -9,9 +9,11 @@ export function apiBase(search = '', env = {}) {
 export const POLL_MS = 500;
 export const FETCH_TIMEOUT_MS = 4000;
 
-// Selisih tick yang masih wajar: mode TC per-proses bisa makan ~2 detik per tick.
+// Controller wajar tertinggal beberapa tick: pada 40 slot dengan mode TC
+// per-proses, selisih 2-7 tick terus-menerus terukur di Mininet. Selisih itu ditampilkan
+// di lencana tick; peringatan hanya bila jauh di atasnya.
 export const LAG_WARNING_MS = 5000;
-export const LAG_WARNING_TICKS = 5;
+export const LAG_WARNING_TICKS = 10;
 
 export const SPEED_OF_LIGHT_KM_S = 299792.458;
 export const MIN_ELEVATION_DEG = 25;

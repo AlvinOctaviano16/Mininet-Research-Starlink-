@@ -20,10 +20,12 @@ export class LagMonitor {
             this.since = null;
         }
         if (model.inSync !== false) { this.since = null; return false; }
-        this.since ??= now;
-        const settled = now - this.sessionAt > LAG_WARNING_MS;
-        return now - this.since > LAG_WARNING_MS ||
-            (settled && model.tickLag !== null && model.tickLag > LAG_WARNING_TICKS);
+        // Setelah radar restart, state masih memakai nomor tick sesi lama.
+        if (model.tickLag !== null) {
+            return now - this.sessionAt > LAG_WARNING_MS && model.tickLag > LAG_WARNING_TICKS;
+        }
+        this.since ??= now;   // API lama tidak mengirim nomor tick
+        return now - this.since > LAG_WARNING_MS;
     }
 }
 

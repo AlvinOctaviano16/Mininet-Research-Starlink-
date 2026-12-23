@@ -44,7 +44,7 @@ function render() {
 // Poll lebih cepat dari tick, jadi sebagian besar isinya sama. Yang sama tidak
 // digambar ulang.
 const fingerprint = m => JSON.stringify([m.time, m.tick, m.radar, m.controller, m.lagging,
-    m.terminals, m.links, m.deadLinks, m.events?.at(-1)?.id]);
+    m.terminals, m.links, m.deadLinks, m.deadPorts, m.tickLag, m.events?.at(-1)?.id]);
 let shown = null;
 
 function show(next) {
