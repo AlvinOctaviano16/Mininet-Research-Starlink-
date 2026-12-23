@@ -89,10 +89,22 @@ for arg in "$@"; do
     esac
 done
 
+# Flag --tiga-dish → TIGA_DISH=1 (Gowa, Pare-Pare, Penang; 80 slot satelit).
+# Harus sama dengan topo.py, find_satellites.py, dan jadwal15.py.
+# --dish3=, --dish3-az=, --dish3-tilt= hanya untuk dish di Penang.
+for arg in "$@"; do
+    case "$arg" in
+        --tiga-dish)    export TIGA_DISH=1 ;;
+        --dish3=*)      export DISH3="${arg#*=}" ;;
+        --dish3-az=*)   export DISH3_AZIMUTH="${arg#*=}" ;;
+        --dish3-tilt=*) export DISH3_TILT="${arg#*=}" ;;
+    esac
+done
+
 # Log per-sesi: satu file untuk seluruh sesi (semua restart append ke sini).
 mkdir -p logs
 LOGFILE="logs/controller_$(date +%Y%m%d-%H%M%S).log"
-echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version}, HANDOVER_LOSS=${HANDOVER_LOSS:-1}, DISH=${DISH:-off}, DISH1=${DISH1:--}, DISH2=${DISH2:--})"
+echo "[WATCHDOG] Log sesi → $LOGFILE  (NOISE_FREE=${NOISE_FREE:-0}, TC_MODE=${TC_MODE:-proc}, ISL_MODEL=${ISL_MODEL:-version}, HANDOVER_LOSS=${HANDOVER_LOSS:-1}, DISH=${DISH:-off}, DISH1=${DISH1:--}, DISH2=${DISH2:--}, TIGA_DISH=${TIGA_DISH:-0}, DISH3=${DISH3:--})"
 
 restart_count=0
 

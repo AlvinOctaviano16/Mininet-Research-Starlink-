@@ -25,13 +25,15 @@ function togglePanel(id) {
             for (let i = 1; i < activeRoute.length - 1; i++) relays.add(activeRoute[i]);
         if (activeRouteUt2.length > 2)
             for (let i = 1; i < activeRouteUt2.length - 1; i++) relays.add(activeRouteUt2[i]);
+        for (let i = 1; i < activeRouteUt3.length - 1; i++) relays.add(activeRouteUt3[i]);
         document.getElementById('cs-relay').textContent = relays.size;
         const h = r => r.length >= 2 ? (r.length - 1) : (r.length === 1 ? 0 : '—');
-        document.getElementById('cs-hops').textContent = `${h(activeRoute)} / ${h(activeRouteUt2)}`;
+        document.getElementById('cs-hops').textContent = `${h(activeRoute)} / ${h(activeRouteUt2)}` +
+            (tigaDish ? ` / ${h(activeRouteUt3)}` : '');
     }
 
     // ── Isi panel routing per-UT ─────────────────────────────────
-    function fillUT(prefix, ingressSatId, route, sats) {
+    function fillUT(prefix, ingressSatId, route, sats, kolomElev = 'elevation_deg') {
         const ing = document.getElementById(prefix + '-ingress');
         const mode = document.getElementById(prefix + '-mode');
         const path = document.getElementById(prefix + '-path');
@@ -43,7 +45,7 @@ function togglePanel(id) {
             return;
         }
         const t = sats[ingressSatId].trajectory[0];
-        ing.innerHTML = `${ingressSatId} <span style="opacity:.55">${t.elevation_deg.toFixed(1)}°</span>`;
+        ing.innerHTML = `${ingressSatId} <span style="opacity:.55">${t[kolomElev].toFixed(1)}°</span>`;
         const m = route.length <= 1 ? 'BENT-PIPE' : 'MULTI-HOP';
         mode.textContent = m;
         mode.className = 'ut-v ' + (m === 'MULTI-HOP' ? 'mode-multi' : 'mode-bent');
@@ -66,15 +68,18 @@ function togglePanel(id) {
             prevIngressId    = ingressId;
             prevEgressId     = egressId;
             prevIngressUt2Id = ingressUt2Id;
+            prevIngressUt3Id = ingressUt3Id;
             handoverInitialized = true;
             return;
         }
         if (ingressId     !== prevIngressId)    pushHandover('UT1', prevIngressId, ingressId);
         if (ingressUt2Id  !== prevIngressUt2Id) pushHandover('UT2', prevIngressUt2Id, ingressUt2Id);
+        if (ingressUt3Id  !== prevIngressUt3Id) pushHandover('UT3', prevIngressUt3Id, ingressUt3Id);
         if (egressId      !== prevEgressId)     pushHandover('EGRESS', prevEgressId, egressId);
         prevIngressId    = ingressId;
         prevEgressId     = egressId;
         prevIngressUt2Id = ingressUt2Id;
+        prevIngressUt3Id = ingressUt3Id;
     }
 
     function clearHandoverLog() {
@@ -93,7 +98,8 @@ function togglePanel(id) {
         }
         list.innerHTML = handoverLog.map((e, i) => {
             const time = new Date(e.ts).toLocaleTimeString('en-GB');
-            const cls  = e.label === 'UT1' ? 'ho-ut1' : e.label === 'UT2' ? 'ho-ut2' : 'ho-egress';
+            const cls  = e.label === 'UT1' ? 'ho-ut1' : e.label === 'UT2' ? 'ho-ut2'
+                       : e.label === 'UT3' ? 'ho-ut3' : 'ho-egress';
             const fresh = (i === 0 && now - e.ts < 1800) ? ' ho-fresh' : '';
             return `<div class="ho-entry${fresh}">
                 <span class="ho-time">${time}</span>
@@ -109,7 +115,10 @@ function togglePanel(id) {
         if (satId === egressId)         return { role: 'EGRESS',      color: '#ff8800' };
         if (satId === ingressUt2Id)     return { role: 'INGRESS DISH2', color: '#44ddff' };
         if (satId === egressUt2Id)      return { role: 'EGRESS DISH2', color: '#44ddff' };
+        if (satId === ingressUt3Id)     return { role: 'INGRESS DISH3', color: '#ff66cc' };
+        if (satId === egressUt3Id)      return { role: 'EGRESS DISH3', color: '#ff66cc' };
         if (activeRoute.includes(satId) ||
-            activeRouteUt2.includes(satId)) return { role: 'RELAY',   color: '#ffee00' };
+            activeRouteUt2.includes(satId) ||
+            activeRouteUt3.includes(satId)) return { role: 'RELAY',   color: '#ffee00' };
         return { role: 'IDLE', color: '#888888' };
     }

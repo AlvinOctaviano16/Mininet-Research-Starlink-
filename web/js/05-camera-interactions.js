@@ -104,7 +104,7 @@ let freeCamMode     = false;
 
         document.getElementById('si-slot').textContent      = satId.toUpperCase();
         document.getElementById('si-name').textContent       = sat.name;
-        document.getElementById('si-elev').textContent       = traj.elevation_deg.toFixed(2) + '°';
+        document.getElementById('si-elev').textContent       = elevasiSat(traj).toFixed(2) + '°';
         document.getElementById('si-alt').textContent        = traj.altitude_km.toFixed(1) + ' km';
         document.getElementById('si-dist-user').textContent  = traj.distance_user_km.toFixed(1) + ' km';
         document.getElementById('si-dist-gw').textContent    = traj.distance_gw_km.toFixed(1) + ' km';
@@ -160,12 +160,12 @@ let freeCamMode     = false;
         roleEl.textContent      = info.role;
         roleEl.style.background  = info.color + '33';
         roleEl.style.color       = info.color;
-        document.getElementById('ht-elev').textContent      = traj.elevation_deg.toFixed(2) + '°';
+        document.getElementById('ht-elev').textContent      = elevasiSat(traj).toFixed(2) + '°';
         document.getElementById('ht-alt').textContent       = traj.altitude_km.toFixed(1) + ' km';
         document.getElementById('ht-dist-user').textContent = traj.distance_user_km.toFixed(1) + ' km';
         document.getElementById('ht-dist-gw').textContent   = traj.distance_gw_km.toFixed(1) + ' km';
         document.getElementById('ht-isl').textContent       = islCount + ' link';
-        const pct = Math.max(0, Math.min(100, ((traj.elevation_deg - 25) / 65) * 100));
+        const pct = Math.max(0, Math.min(100, ((elevasiSat(traj) - 25) / 65) * 100));
         document.getElementById('ht-elev-fill').style.width = pct + '%';
 
         tooltipEl.style.display = 'block';

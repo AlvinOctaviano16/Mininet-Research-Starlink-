@@ -265,7 +265,7 @@ def baca_argumen(argv=None):
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--iface', action='append',
-                   help='interface antena yang menghadap host (boleh diulang; default UT1 dan UT2)')
+                   help='interface antena yang menghadap host (boleh diulang; default semua dish)')
     p.add_argument('--arah', choices=('uplink', 'downlink'), default='uplink')
     p.add_argument('--onset-ms', type=float, default=-30.0, help='awal penahanan terhadap batas')
     p.add_argument('--lepas-ms', type=float, default=32.0, help='antrean dilepas, terhadap batas')
@@ -286,12 +286,17 @@ def baca_argumen(argv=None):
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--log', default=None)
     p.add_argument('--bersihkan', action='store_true')
+    p.add_argument('--tiga-dish', action='store_true',
+                   help='mode tiga dish: default juga mengganggu antena Dish3')
     return p.parse_args(argv)
 
 
 def main():
     a = baca_argumen()
-    ifaces = a.iface or [f's{C.ut1_dpid()}-eth1', f's{C.ut2_dpid()}-eth1']
+    if a.tiga_dish:
+        C.aktifkan_tiga_dish()
+    antena = [C.ut1_dpid(), C.ut2_dpid()] + ([C.ut3_dpid()] if C.TIGA_DISH else [])
+    ifaces = a.iface or [f's{d}-eth1' for d in antena]
     if os.geteuid() != 0:
         sys.exit('jadwal15.py butuh root: sudo python3 jadwal15.py')
     if a.bersihkan:

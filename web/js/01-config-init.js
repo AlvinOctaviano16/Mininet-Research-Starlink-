@@ -30,7 +30,7 @@
     // UT2 Pare-Pare (~130km utara Makassar)
     const user2Lat   = -4.013778,  user2Lon   = 119.622667;
 
-    const userPos    = Cesium.Cartesian3.fromDegrees(userLon,    userLat,    0);
+    let userPos      = Cesium.Cartesian3.fromDegrees(userLon,    userLat,    0);   // Gowa di mode tiga dish
     const gatewayPos = Cesium.Cartesian3.fromDegrees(gatewayLon, gatewayLat, 0);
     const user2Pos   = Cesium.Cartesian3.fromDegrees(user2Lon,   user2Lat,   0);
     const popPos     = Cesium.Cartesian3.fromDegrees(popLon,     popLat,     0);
@@ -103,6 +103,14 @@
     let ingressUt2Id   = null;
     let activeRouteUt2 = [];
     let egressUt2Id    = null;
+    // Mode tiga dish (diisi dari controller_state.json)
+    let tigaDish       = false;
+    let ingressUt3Id   = null;
+    let egressUt3Id    = null;
+    let activeRouteUt3 = [];
+    let prevIngressUt3Id = null;
+    // Elevasi untuk label: satelit wilayah Penang dilihat dari Dish3.
+    const elevasiSat = t => Math.max(t.elevation_deg, t.elevation_ut3_deg ?? -90);
     let prevIngressId = null, prevEgressId = null, prevIngressUt2Id = null;
     let handoverInitialized = false;
     let handoverLog = [];   // {ts, label, from, to}

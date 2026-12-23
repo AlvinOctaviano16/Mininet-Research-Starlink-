@@ -9,6 +9,13 @@ function updateHtmlLabels(sats) {
             { id: 'pop',             text: 'PoP · Surabaya',  cls: 'gateway', pos: popPos,     offsetY: 16 },
             { id: 'user_terminal_2', text: 'Dish2 · Pare-Pare', cls: 'user2',   pos: user2Pos,   offsetY: 16 }
         ];
+        if (tigaDish) {
+            groundEntries[0].text = 'Dish1 · Gowa';
+            groundEntries[0].pos  = userPos;
+            groundEntries.push(
+                { id: 'user_terminal_3', text: 'Dish3 · Penang',     cls: 'user3',   pos: user3Pos,    offsetY: 16 },
+                { id: 'gateway_2',       text: 'GS+PoP · Malaysia',  cls: 'gateway', pos: gateway2Pos, offsetY: 16 });
+        }
         for (const g of groundEntries) {
             const screenPos = Cesium.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, g.pos);
             if (!screenPos) continue;
@@ -18,9 +25,9 @@ function updateHtmlLabels(sats) {
                 el = document.createElement('div');
                 el.id = 'html-label-' + g.id;
                 el.className = 'ground-label ' + g.cls;
-                el.textContent = g.text;
                 overlay.appendChild(el);
             }
+            el.textContent = g.text;
             el.style.left = screenPos.x + 'px';
             el.style.top  = (screenPos.y + g.offsetY) + 'px';
             usedIds.add('html-label-' + g.id);
@@ -36,15 +43,18 @@ function updateHtmlLabels(sats) {
             const isIngress    = ctrlOnline && s_id === ingressId;
             const isEgress     = ctrlOnline && s_id === egressId;
             const isIngressUt2 = ctrlOnline && s_id === ingressUt2Id && !isIngress && !isEgress;
+            const isIngressUt3 = ctrlOnline && s_id === ingressUt3Id;
             const isRelay      = ctrlOnline &&
-                (activeRoute.includes(s_id) || activeRouteUt2.includes(s_id)) &&
-                !isIngress && !isEgress && !isIngressUt2;
+                (activeRoute.includes(s_id) || activeRouteUt2.includes(s_id) ||
+                 activeRouteUt3.includes(s_id)) &&
+                !isIngress && !isEgress && !isIngressUt2 && !isIngressUt3;
 
             let cls = 'sat-label';
             let role = '';
             if (isIngress)         { cls += ' ingress';     role = 'IN·DISH1'; }
             else if (isEgress)     { cls += ' egress';      role = 'EGRESS'; }
             else if (isIngressUt2) { cls += ' ingress-ut2'; role = 'IN·DISH2'; }
+            else if (isIngressUt3) { cls += ' ingress-ut3'; role = 'IN·DISH3'; }
             else if (isRelay)      { cls += ' relay';       role = 'RELAY';  }
 
             const elId = 'html-label-' + s_id;
@@ -58,7 +68,7 @@ function updateHtmlLabels(sats) {
             el.className = cls;
             el.innerHTML = `
                 <span class="sat-id">${s_id}</span>
-                <span class="sat-elev">${traj.elevation_deg.toFixed(1)}°</span>
+                <span class="sat-elev">${elevasiSat(traj).toFixed(1)}°</span>
                 ${role ? `<span class="sat-role">${role}</span>` : ''}
             `;
             el.style.left = screenPos.x + 'px';
@@ -164,7 +174,7 @@ function updateHtmlLabels(sats) {
     }
 
     // ── ISL aktif UT2 (rute Dynamic Routing UT2→GW) ──────────────
-    function makeActiveIslLineUT2(posA, posB) {
+    function makeActiveIslLineUT2(posA, posB, warna = '#44ddff') {
         return viewer.entities.add({
             polyline: {
                 positions: [posA, posB],
@@ -172,7 +182,7 @@ function updateHtmlLabels(sats) {
                 material: new Cesium.PolylineGlowMaterialProperty({
                     glowPower: 0.45,
                     taperPower: 1.0,
-                    color: Cesium.Color.fromCssColorString('#44ddff').withAlpha(0.90)
+                    color: Cesium.Color.fromCssColorString(warna).withAlpha(0.90)
                 }),
                 clampToGround: false,
                 arcType: Cesium.ArcType.NONE
@@ -184,14 +194,14 @@ function updateHtmlLabels(sats) {
     // Menghubungkan satelit egress ke Gateway di tanah, melengkapi
     // visualisasi rute: UT → ingress → [ISL] → egress → GW.
     // width & glow disamakan dengan rute agar terbaca satu kesatuan.
-    function makeEgressDownlink(satPos, color, width) {
-        const mid = Cesium.Cartesian3.lerp(satPos, gatewayPos, 0.5, new Cesium.Cartesian3());
+    function makeEgressDownlink(satPos, color, width, keGs = gatewayPos) {
+        const mid = Cesium.Cartesian3.lerp(satPos, keGs, 0.5, new Cesium.Cartesian3());
         const midGeo = Cesium.Cartographic.fromCartesian(mid);
         midGeo.height += 20000;
         const midLifted = Cesium.Cartographic.toCartesian(midGeo);
         return viewer.entities.add({
             polyline: {
-                positions: [satPos, midLifted, gatewayPos],
+                positions: [satPos, midLifted, keGs],
                 width,
                 material: new Cesium.PolylineGlowMaterialProperty({
                     glowPower: 0.4, taperPower: 1.0, color

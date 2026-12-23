@@ -5,12 +5,14 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
 import time
 
 import constellation
+import dish
 import sat_versions
 
 SLOT_STATE_FILE = "slot_assignment_state.json"
@@ -65,6 +67,79 @@ def _sha256_and_lines(path):
     return h.hexdigest(), nlines
 
 
+def _ground_manifest():
+    """Koordinat darat untuk manifest trace, menurut mode."""
+    ground = {"ut1": list(dish.lokasi(1)), "ut2": list(dish.lokasi(2)),
+              "gw": list(dish.GS_LOKASI[1])}
+    if constellation.TIGA_DISH:
+        ground["ut3"] = list(dish.lokasi(3))
+        ground["gw2"] = list(dish.GS_LOKASI[2])
+    return ground
+
+
+def perbarui_slot(slot_assignment, slot_ids, visible_sats, margin_deg):
+    """Sticky slot + preemption (Langkah A-C) untuk satu kelompok slot.
+
+    visible_sats: kandidat kelompok ini, terurut elev_best menurun. Slot di luar
+    slot_ids tidak disentuh (mode tiga dish memanggil ini sekali per wilayah).
+    """
+    visible_by_name = {item['name']: item for item in visible_sats}
+    kelompok = set(slot_ids)
+
+    # Langkah A: Hapus slot yang satelitnya sudah tenggelam (< 25 derajat)
+    for s_id in list(slot_assignment.keys()):
+        if s_id in kelompok and slot_assignment[s_id] not in visible_by_name:
+            print(f"   [SLOT] {s_id} kosong — {slot_assignment[s_id]} di bawah horizon")
+            del slot_assignment[s_id]
+
+    # Kumpulkan status saat ini
+    assigned_names = {name for s_id, name in slot_assignment.items() if s_id in kelompok}
+    unassigned = [item for item in visible_sats if item['name'] not in assigned_names]
+
+    # Langkah B: Isi slot yang kosong secara natural terlebih dahulu
+    empty_slots = sorted(
+        [s for s in slot_ids if s not in slot_assignment],
+        key=lambda x: int(x[1:])
+    )
+
+    while empty_slots and unassigned:
+        s_id = empty_slots.pop(0)
+        best_new = unassigned.pop(0)
+        slot_assignment[s_id] = best_new['name']
+        assigned_names.add(best_new['name'])
+        print(f"   [SLOT] {s_id} ← {best_new['name']} (Masuk slot kosong, elev_best: {best_new['elev_best']:.1f}°)")
+
+    # Langkah C: PREEMPTION LOGIC (Menggusur satelit yang mulai menjauh)
+    # Selama masih ada kandidat satelit unassigned, kita cek apakah ada yang
+    # kemampuannya jauh melampaui satelit terburuk yang sedang memegang slot.
+    swap_occurred = True
+    while swap_occurred and unassigned:
+        swap_occurred = False
+
+        # Cari satelit dengan performa paling buruk (elevasi terendah) di slot saat ini
+        assigned_items = [(s_id, visible_by_name[sat_name])
+                          for s_id, sat_name in slot_assignment.items()
+                          if s_id in kelompok]
+        assigned_items.sort(key=lambda x: x[1]['elev_best'])
+        worst_s_id, worst_item = assigned_items[0]
+
+        # Kandidat terbaik yang belum dapat slot
+        best_unassigned = unassigned[0]
+
+        # Cek apakah kandidat baru mengalahkan satelit terburuk + margin hysteresis
+        # ── Masalah 2 FIX: bandingkan elev_best (adil UT1 & UT2) ──
+        if best_unassigned['elev_best'] > (worst_item['elev_best'] + margin_deg):
+            print(f"   [HANDOVER] {worst_s_id}: {worst_item['name']} ({worst_item['elev_best']:.1f}°) DIGUSUR oleh {best_unassigned['name']} ({best_unassigned['elev_best']:.1f}°)")
+
+            # Lakukan transisi
+            slot_assignment[worst_s_id] = best_unassigned['name']
+            assigned_names.remove(worst_item['name'])
+            assigned_names.add(best_unassigned['name'])
+
+            unassigned.pop(0) # Buang kandidat dari antrian unassigned
+            swap_occurred = True # Ulangi pengecekan jika masih ada kandidat lain
+
+
 def _trace_manifest_path(trace_path):
     """Sidecar manifest path: <trace tanpa ext>.manifest.json (§13.1)."""
     base, _ = os.path.splitext(trace_path)
@@ -93,11 +168,7 @@ def _write_trace_manifest(record_path, recorded_start, recorded_end,
         "recorder_git_commit": _git_commit(),
         "tle_source": "CelesTrak starlink group",
         "tle_fetched_at": tle_fetched_at,   # null jika pakai cache saat startup
-        "ground": {
-            "ut1": [-5.548, 120.196],
-            "ut2": [-4.013778, 119.622667],
-            "gw":  [-5.172707, 119.433159],
-        },
+        "ground": _ground_manifest(),
         "constants": {
             "min_elevation_deg": 25.0,
             "slots": constellation.N_SAT,
@@ -106,6 +177,8 @@ def _write_trace_manifest(record_path, recorded_start, recorded_end,
         },
         "notes": "",
     }
+    if constellation.TIGA_DISH:
+        manifest["constants"]["tiga_dish"] = True
     manifest_path = _trace_manifest_path(record_path)
     tmp = manifest_path + '.tmp'
     with open(tmp, 'w') as f:
@@ -183,6 +256,11 @@ def run_live_tracker(record_path=None, duration=None):
     bulukumba   = wgs84.latlon(-5.548,     120.196)
     parepare    = wgs84.latlon(-4.013778, 119.622667)
     gateway_loc = wgs84.latlon(-5.172707,  119.433159)
+    if constellation.TIGA_DISH:
+        # Dish1 pindah ke Gowa; tambah Dish3 Penang dan GS Malaysia (dish.py).
+        bulukumba = wgs84.latlon(*dish.lokasi(1))      # nama lama, isinya Dish1
+        penang    = wgs84.latlon(*dish.lokasi(3))
+        gs_my     = wgs84.latlon(*dish.GS_LOKASI[2])
 
     json_filename = "mesh_ephemeris_dynamic.json"
     tmp_filename  = json_filename + ".tmp"
@@ -280,6 +358,7 @@ def run_live_tracker(record_path=None, duration=None):
             # dihitung sekali, bukan 10.700×. Tanpa SGP4 (murah).
             bulukumba_at_t = bulukumba.at(skyfield_t)
             parepare_at_t = parepare.at(skyfield_t)
+            penang_at_t = penang.at(skyfield_t) if constellation.TIGA_DISH else None
             for sat in satellites:
                 if 'STARLINK' not in sat.name:
                     continue
@@ -294,9 +373,14 @@ def run_live_tracker(record_path=None, duration=None):
                 geo = sat.at(skyfield_t)
                 alt_u, _, dist_user = (geo - bulukumba_at_t).altaz()
                 alt_ut2_scan, _, dist_ut2_scan = (geo - parepare_at_t).altaz()
+                elev_ut3, dist_ut3 = -90.0, None
+                if penang_at_t is not None:
+                    alt_ut3, _, jarak_ut3 = (geo - penang_at_t).altaz()
+                    elev_ut3, dist_ut3 = alt_ut3.degrees, jarak_ut3.km
 
-                # Visible jika elevasi ≥25° dari UT1 ATAU UT2
-                if alt_u.degrees >= 25.0 or alt_ut2_scan.degrees >= 25.0:
+                # Visible jika elevasi ≥25° dari UT1 ATAU UT2 (atau UT3)
+                if (alt_u.degrees >= 25.0 or alt_ut2_scan.degrees >= 25.0
+                        or elev_ut3 >= 25.0):
                     # ── Validasi altitude orbital (tolak deorbit/basi; DTC sudah dibuang di atas) ─
                     subpoint = geo.subpoint()   # reuse geo (dulu sat.at(t) lagi)
                     alt_km   = subpoint.elevation.km
@@ -309,7 +393,7 @@ def run_live_tracker(record_path=None, duration=None):
 
                     # Skor untuk pengurutan slot = elevasi UT terbaik
                     # (Masalah 2: preemption tidak lagi bias UT1)
-                    elev_best = max(alt_u.degrees, alt_ut2_scan.degrees)
+                    elev_best = max(alt_u.degrees, alt_ut2_scan.degrees, elev_ut3)
 
                     visible_sats.append({
                         'sat':          sat,
@@ -317,7 +401,9 @@ def run_live_tracker(record_path=None, duration=None):
                         'elevation':    alt_u.degrees,          # elevasi UT1 (untuk JSON)
                         'elevation_ut2': alt_ut2_scan.degrees,  # elevasi UT2 (untuk JSON)
                         'elev_best':    elev_best,              # skor slot (max UT1,UT2)
-                        'dist_user':    dist_user.km
+                        'dist_user':    dist_user.km,
+                        'elevation_ut3': elev_ut3,              # mode tiga dish
+                        'dist_ut3':     dist_ut3,
                     })
 
             # 2. Urutkan berdasarkan skor terbaik (max elevasi UT1/UT2)
@@ -327,57 +413,19 @@ def run_live_tracker(record_path=None, duration=None):
 
             # 3. STICKY SLOT LOGIC DENGAN PREEMPTION (PENGGUSURAN)
 
-            # Langkah A: Hapus slot yang satelitnya sudah tenggelam (< 25 derajat)
-            for s_id in list(slot_assignment.keys()):
-                if slot_assignment[s_id] not in visible_by_name:
-                    print(f"   [SLOT] {s_id} kosong — {slot_assignment[s_id]} di bawah horizon")
-                    del slot_assignment[s_id]
-
-            # Kumpulkan status saat ini
-            assigned_names = set(slot_assignment.values())
-            unassigned = [item for item in visible_sats if item['name'] not in assigned_names]
-
-            # Langkah B: Isi slot yang kosong secara natural terlebih dahulu
-            all_slots  = constellation.sat_ids()
-            empty_slots = sorted(
-                [s for s in all_slots if s not in slot_assignment],
-                key=lambda x: int(x[1:])
-            )
-
-            while empty_slots and unassigned:
-                s_id = empty_slots.pop(0)
-                best_new = unassigned.pop(0)
-                slot_assignment[s_id] = best_new['name']
-                assigned_names.add(best_new['name'])
-                print(f"   [SLOT] {s_id} ← {best_new['name']} (Masuk slot kosong, elev_best: {best_new['elev_best']:.1f}°)")
-
-            # Langkah C: PREEMPTION LOGIC (Menggusur satelit yang mulai menjauh)
-            # Selama masih ada kandidat satelit unassigned, kita cek apakah ada yang
-            # kemampuannya jauh melampaui satelit terburuk yang sedang memegang slot.
-            swap_occurred = True
-            while swap_occurred and unassigned:
-                swap_occurred = False
-
-                # Cari satelit dengan performa paling buruk (elevasi terendah) di slot saat ini
-                assigned_items = [(s_id, visible_by_name[sat_name]) for s_id, sat_name in slot_assignment.items()]
-                assigned_items.sort(key=lambda x: x[1]['elev_best'])
-                worst_s_id, worst_item = assigned_items[0]
-
-                # Kandidat terbaik yang belum dapat slot
-                best_unassigned = unassigned[0]
-
-                # Cek apakah kandidat baru mengalahkan satelit terburuk + margin hysteresis
-                # ── Masalah 2 FIX: bandingkan elev_best (adil UT1 & UT2) ──
-                if best_unassigned['elev_best'] > (worst_item['elev_best'] + PREEMPTION_MARGIN_DEG):
-                    print(f"   [HANDOVER] {worst_s_id}: {worst_item['name']} ({worst_item['elev_best']:.1f}°) DIGUSUR oleh {best_unassigned['name']} ({best_unassigned['elev_best']:.1f}°)")
-
-                    # Lakukan transisi
-                    slot_assignment[worst_s_id] = best_unassigned['name']
-                    assigned_names.remove(worst_item['name'])
-                    assigned_names.add(best_unassigned['name'])
-
-                    unassigned.pop(0) # Buang kandidat dari antrian unassigned
-                    swap_occurred = True # Ulangi pengecekan jika masih ada kandidat lain
+            if constellation.TIGA_DISH:
+                # Slot dipisah per wilayah agar satelit Sulawesi dan Penang
+                # tidak saling menggusur.
+                for w, kunci in ((1, ('elevation', 'elevation_ut2')),
+                                 (2, ('elevation_ut3',))):
+                    perbarui_slot(
+                        slot_assignment,
+                        [f"s{i}" for i in constellation.sats_wilayah(w)],
+                        [x for x in visible_sats if any(x[k] >= 25.0 for k in kunci)],
+                        PREEMPTION_MARGIN_DEG)
+            else:
+                perbarui_slot(slot_assignment, constellation.sat_ids(),
+                              visible_sats, PREEMPTION_MARGIN_DEG)
 
             # Langkah D: Susun selected_sats dari hasil akhir slot_assignment
             selected_sats = []
@@ -395,6 +443,11 @@ def run_live_tracker(record_path=None, duration=None):
                 "timestep_seconds": 1,
                 "satellites":       {}
             }
+
+            # Mode tiga dish: posisi tiap satelit dihitung sekali (80 slot, jarak
+            # ISL hanya antar satelit satu wilayah).
+            posisi = ({s: it['sat'].at(skyfield_t).position.km for s, it in selected_sats}
+                      if constellation.TIGA_DISH else None)
 
             for s_id, item in selected_sats:
                 sat  = item['sat']
@@ -420,9 +473,15 @@ def run_live_tracker(record_path=None, duration=None):
                 for other_id, other_item in selected_sats:
                     if other_id == s_id:
                         continue
-                    diff_isl  = sat - other_item['sat']
-                    dist_isl  = diff_isl.at(skyfield_t).distance().km
-                    isl_distances[other_id] = round(dist_isl, 2)
+                    if posisi is not None:
+                        if (constellation.wilayah(int(other_id[1:]))
+                                != constellation.wilayah(int(s_id[1:]))):
+                            continue
+                        dist_isl = math.dist(posisi[s_id], posisi[other_id])
+                    else:
+                        diff_isl  = sat - other_item['sat']
+                        dist_isl  = diff_isl.at(skyfield_t).distance().km
+                    isl_distances[other_id] = round(float(dist_isl), 2)
 
                 ephemeris_db["satellites"][s_id] = {
                     "name": sat.name,
@@ -442,6 +501,13 @@ def run_live_tracker(record_path=None, duration=None):
                         "isl_distance_km":   isl_distances
                     }]
                 }
+                if constellation.TIGA_DISH:
+                    _, _, dist_gs2 = (sat - gs_my).at(skyfield_t).altaz()
+                    ephemeris_db["satellites"][s_id]["trajectory"][0].update({
+                        "elevation_ut3_deg": round(item['elevation_ut3'], 2),
+                        "distance_ut3_km":   round(item['dist_ut3'], 2),
+                        "distance_gw2_km":   round(dist_gs2.km, 2),
+                    })
 
             with open(tmp_filename, 'w') as f:
                 json.dump(ephemeris_db, f, indent=4)
@@ -538,8 +604,9 @@ def run_replay(trace_path, start_tick=0, num_ticks=None, speed=1.0):
     slots = manifest.get("constants", {}).get("slots", constellation.LEGACY_N_SAT)
     if slots != constellation.N_SAT:
         print(f"[REPLAY] ERROR: trace direkam dengan {slots} slot, sedangkan "
-              f"constellation.N_SAT = {constellation.N_SAT}. Samakan N_SAT atau "
-              f"rekam trace baru.", file=sys.stderr)
+              f"constellation.N_SAT = {constellation.N_SAT}. Trace tiga dish "
+              f"diputar dengan --tiga-dish; selain itu samakan N_SAT atau rekam "
+              f"trace baru.", file=sys.stderr)
         sys.exit(1)
 
     # Muat baris trace (abaikan baris kosong di ekor, mis. crash mid-write).
@@ -594,6 +661,9 @@ def build_parser():
         prog='find_satellites.py',
         description='Radar satelit Starlink — mode live / record / replay '
                     '(§13.4). Mode WAJIB eksplisit (fail-fast).')
+    p.add_argument('--tiga-dish', action='store_true',
+                   help='Tambah Dish3 Penang dan GS Malaysia; Dish1 di Gowa '
+                        '(80 slot). Harus sama dengan topo.py dan controller.')
     p.add_argument('--live', action='store_true',
                    help='Mode live tracking (TLE + wall clock).')
     p.add_argument('--record', metavar='PATH',
@@ -615,6 +685,8 @@ def build_parser():
 def main():
     parser = build_parser()
     args = parser.parse_args()
+    if args.tiga_dish:
+        constellation.aktifkan_tiga_dish()
 
     # ── Validasi mode (fail-fast §13.4) — parser.error → exit code 2 ──
     if args.live and args.replay:

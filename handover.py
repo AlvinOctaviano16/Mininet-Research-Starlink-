@@ -17,15 +17,17 @@ import math
 
 import networkx as nx
 
+import constellation as C
+
 # Konstanta di-inline dari controller.__init__ (b.75, b.85).
 MIN_ELEVATION_DEG    = 25.0
 EGRESS_HYSTERESIS_KM = 15.0
 EARTH_RADIUS_KM      = 6371.0
 
 
-def gw_elevation_deg(trajectory):
+def gw_elevation_deg(trajectory, kolom='distance_gw_km'):
     """Elevasi satelit dilihat dari gateway (bumi bola), dari jarak miring & tinggi."""
-    d = trajectory['distance_gw_km']
+    d = trajectory[kolom]
     r = EARTH_RADIUS_KM + trajectory['altitude_km']
     x = (r * r - EARTH_RADIUS_KM ** 2 - d * d) / (2 * EARTH_RADIUS_KM * d)
     return math.degrees(math.asin(max(-1.0, min(1.0, x))))
@@ -158,3 +160,80 @@ def select_handover_points(snapshot, G, state, is_port_alive=None, caps=None,
         'path_ut1':         sat_path_ut1,
         'path_ut2':         sat_path_ut2,
     }
+
+
+# ── Mode tiga dish (skenario A) ──────────────────────────────────────────────
+# Beda dari aturan dua dish di atas: tidak ada egress bersama yang sengaja
+# dipisah dari ingress. Tiap dish turun lewat ground station WILAYAHNYA; bila
+# satelit ingress terlihat dari ground station itu, turun langsung tanpa ISL.
+DISH_TIGA = {1: ('elevation_deg', C.PORT_UT1, 1),        # kolom, port satelit, wilayah
+             2: ('elevation_ut2_deg', C.PORT_UT2, 1),
+             3: ('elevation_ut3_deg', C.PORT_UT3, 2)}
+GS_TIGA = {1: ('distance_gw_km', C.PORT_GW),             # kolom jarak, port satelit
+           2: ('distance_gw2_km', C.PORT_GW2)}
+
+
+def pilih_per_wilayah(snapshot, G, state, is_port_alive=None, caps=None,
+                      dish_ok=None):
+    """Ingress, egress, dan path tiap dish untuk satu tick.
+
+    state: {'egress_name': {wilayah: nama satelit}} untuk hysteresis egress
+    cadangan (dipakai hanya bila ingress tidak terlihat dari ground station).
+
+    Return {'dish': {n: {'ingress', 'elev', 'path'}},
+            'egress_wilayah': {wilayah: s_id cadangan atau None}}.
+    """
+    if is_port_alive is None:
+        def is_port_alive(sat_num, port):
+            return True
+
+    satelit = snapshot['satellites']
+    lama = state.get('egress_name', {})
+
+    def terlihat_gs(s_id, w):
+        kolom, port = GS_TIGA[w]
+        return (is_port_alive(int(s_id[1:]), port)
+                and gw_elevation_deg(satelit[s_id]['trajectory'][0], kolom)
+                >= MIN_ELEVATION_DEG)
+
+    cadangan = {}
+    for w, (kolom, _port) in GS_TIGA.items():
+        jarak = {s: d['trajectory'][0][kolom] for s, d in satelit.items()
+                 if C.wilayah(int(s[1:])) == w
+                 and (caps is None or caps.get(s, 3) > 0)
+                 and terlihat_gs(s, w)}
+        pilih = min(jarak, key=jarak.get, default=None)
+        sebelum = next((s for s in jarak if satelit[s]['name'] == lama.get(w)), None)
+        if sebelum and jarak[sebelum] - jarak[pilih] < EGRESS_HYSTERESIS_KM:
+            pilih = sebelum
+        cadangan[w] = pilih
+
+    hasil = {}
+    for n, (kolom, port, w) in DISH_TIGA.items():
+        ingress, tertinggi = None, -1.0
+        for s_id, data in satelit.items():
+            trajectory = data['trajectory'][0]
+            nomor = int(s_id[1:])
+            if C.wilayah(nomor) != w or not is_port_alive(nomor, port):
+                continue
+            elev = trajectory.get(kolom, 0.0)
+            if (elev > tertinggi and elev >= MIN_ELEVATION_DEG
+                    and (dish_ok is None or dish_ok(n, trajectory))):
+                ingress, tertinggi = s_id, elev
+
+        path = None
+        if ingress and terlihat_gs(ingress, w):
+            path = [ingress]
+        elif (ingress and cadangan[w]
+              and (caps is None or caps.get(ingress, 3) > 0)
+              and G.has_node(ingress) and G.has_node(cadangan[w])):
+            try:
+                path = nx.shortest_path(G, source=ingress, target=cadangan[w],
+                                        weight='weight')
+            except nx.NetworkXNoPath:
+                pass
+        hasil[n] = {'ingress': ingress,
+                    'elev': tertinggi if ingress else None,
+                    'path': path}
+
+    return {'dish': hasil, 'egress_wilayah': cadangan}

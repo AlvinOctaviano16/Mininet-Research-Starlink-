@@ -13,18 +13,34 @@ Sumber angka:
   Dish bermotor tidak dimodelkan mengikuti satelit (ASUMSI: motor hanya
   mengatur arah saat pemasangan).
 
-Tanpa dependensi (dipakai controller di Python 3.9).
+Hanya bergantung pada constellation.py (dipakai controller di Python 3.9).
 """
 
 import math
 from typing import NamedTuple
 
-# Lokasi dish, sama dengan find_satellites.py (dijaga tests/test_dish.py).
+import constellation as C
+
+# Lokasi mode dua dish, sama dengan find_satellites.py (dijaga tests/test_dish.py).
 LOKASI = {1: (-5.548, 120.196),           # Dish1 Bulukumba
           2: (-4.013778, 119.622667)}     # Dish2 Pare-Pare
 
+# Mode tiga dish.
+LOKASI_TIGA = {1: (-5.233164, 119.502933),   # Dish1 Gowa (Teknik Unhas, kira-kira)
+               2: (-4.013778, 119.622667),   # Dish2 Pare-Pare
+               3: (5.3561, 100.3028)}        # Dish3 Penang (USM, kira-kira)
+GS_LOKASI = {1: (-5.172707, 119.433159),     # GS Makassar
+             2: (3.139, 101.687)}            # GS Malaysia: ASUMSI, Kuala Lumpur
+POP_LOKASI = {1: (-7.2575, 112.7521),        # PoP Surabaya
+              2: (3.139, 101.687)}           # PoP Malaysia: ASUMSI, Kuala Lumpur
+
+KOLOM_ELEVASI = {1: 'elevation_deg', 2: 'elevation_ut2_deg', 3: 'elevation_ut3_deg'}
+
 TILT_DEG = 19.40          # miring dari tegak (90 - boresight elevation)
 AZIMUTH_DEG = 226.56      # dari utara searah jarum jam (= -133.44)
+# Dish3: arah hadap tidak diketahui, jadi dianggap mendatar (menghadap zenit).
+AZIMUTH3_DEG = 0.0
+TILT3_DEG = 0.0
 
 FOV_DEG = {
     'v4': 110.0,          # Standard 4X
@@ -69,41 +85,54 @@ def profil(nama, azimuth=AZIMUTH_DEG, tilt=TILT_DEG):
     return Profil(nama, FOV_DEG[nama], float(tilt), float(azimuth) % 360.0)
 
 
-def profil_dari_env(env):
-    """(profil_dish1, profil_dish2) dari DISH, DISH1, DISH2, DISH_AZIMUTH, DISH_TILT."""
+def lokasi(n):
+    """(lat, lon) dish ke-n menurut mode yang aktif."""
+    return (LOKASI_TIGA if C.TIGA_DISH else LOKASI)[n]
+
+
+def profil_dari_env(env, nomor=(1, 2)):
+    """Profil tiap dish di `nomor` dari DISH, DISH<n>, DISH_AZIMUTH, DISH_TILT.
+
+    Dish3 memakai DISH3_AZIMUTH dan DISH3_TILT, bukan arah hadap dish di Gowa.
+    """
     umum = env.get('DISH') or 'off'
-    az = env.get('DISH_AZIMUTH') or AZIMUTH_DEG
-    tilt = env.get('DISH_TILT') or TILT_DEG
-    return tuple(profil(env.get(f'DISH{n}') or umum, az, tilt) for n in (1, 2))
+    hasil = []
+    for n in nomor:
+        if n == 3:
+            az = env.get('DISH3_AZIMUTH') or AZIMUTH3_DEG
+            tilt = env.get('DISH3_TILT') or TILT3_DEG
+        else:
+            az = env.get('DISH_AZIMUTH') or AZIMUTH_DEG
+            tilt = env.get('DISH_TILT') or TILT_DEG
+        hasil.append(profil(env.get(f'DISH{n}') or umum, az, tilt))
+    return tuple(hasil)
 
 
 def terlihat(p, n, trajectory):
-    """True bila satelit ada di dalam kerucut pandang dish ke-n (1 atau 2)."""
-    elev = (trajectory['elevation_deg'] if n == 1
-            else trajectory.get('elevation_ut2_deg', 0))
-    lat, lon = LOKASI[n]
+    """True bila satelit ada di dalam kerucut pandang dish ke-n."""
+    elev = trajectory.get(KOLOM_ELEVASI[n], 0)
+    lat, lon = lokasi(n)
     az = azimuth_deg(lat, lon, trajectory['latitude'], trajectory['longitude'])
     return sudut_boresight(elev, az, p.tilt_deg, p.azimuth_deg) <= p.fov_deg / 2.0
 
 
-def buat_filter(p1, p2):
-    """dish_ok(n, trajectory) untuk handover.py; None bila keduanya 'off'."""
-    if p1 is None and p2 is None:
+def buat_filter(*profils):
+    """dish_ok(n, trajectory) untuk handover.py; None bila semuanya 'off'."""
+    if all(p is None for p in profils):
         return None
-    profils = {1: p1, 2: p2}
 
     def dish_ok(n, trajectory):
-        p = profils[n]
+        p = profils[n - 1]
         return True if p is None else terlihat(p, n, trajectory)
 
     return dish_ok
 
 
-def ringkas(p1, p2):
+def ringkas(*profils):
     """Satu baris untuk log controller."""
     def teks(p):
         if p is None:
             return 'off (tanpa batas FOV)'
         return (f'{p.nama} (FOV {p.fov_deg:g}°, miring {p.tilt_deg:g}° '
                 f'ke azimuth {p.azimuth_deg:g}°)')
-    return f'Dish1: {teks(p1)}; Dish2: {teks(p2)}'
+    return '; '.join(f'Dish{n}: {teks(p)}' for n, p in enumerate(profils, 1))

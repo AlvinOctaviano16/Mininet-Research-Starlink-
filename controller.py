@@ -20,6 +20,7 @@ import time
 import handover
 import constellation as C   # satu sumber jumlah slot & penomoran
 import dish                 # bidang pandang dish (default off)
+import pop_routing          # aturan flow mode tiga dish
 import sat_versions         # batas ISL per versi satelit
 import tc_batch   # TC_MODE=batch: satu proses `tc -batch` per tick (sim/satellite-versions)
 
@@ -141,9 +142,21 @@ class StarlinkController(app_manager.RyuApp):
         # Bidang pandang dish per user terminal. Default 'off' = perilaku lama.
         # Aktifkan: `sudo bash run_controller.sh --dish=v4` (atau --dish1=/--dish2=).
         # Nama profil salah → controller gagal start (bukan diam-diam 'off').
-        self.dish_profiles = dish.profil_dari_env(os.environ)
+        self.dish_profiles = dish.profil_dari_env(
+            os.environ, (1, 2, 3) if C.TIGA_DISH else (1, 2))
         self.dish_ok = dish.buat_filter(*self.dish_profiles)
         self.logger.info(f"[DISH] {dish.ringkas(*self.dish_profiles)}")
+
+        # Mode tiga dish (--tiga-dish / TIGA_DISH=1): tiap dish turun lewat ground
+        # station wilayahnya. Tanpa flag, semua di bawah ini tidak dipakai.
+        self.flow_terpasang = {}     # {(dpid, in_port, ip): out_port}
+        self.egress_gs = {}          # {wilayah: nama satelit egress cadangan}
+        self.nama_tiga = {}          # {dish: (nama ingress, nama egress)}
+        self.path_tiga = {}          # {dish: [s_id, ...]}
+        if C.TIGA_DISH:
+            self.logger.info(
+                f"[MODE] Tiga dish: {C.N_SAT} slot satelit, loss handover geometri "
+                f"tidak disuntik (gangguan lewat jadwal15.py)")
 
         # Pasang ulang flow juga bila PATH berubah walau ingress/egress tetap,
         # agar paket mengikuti path yang dihitung. Perilaku lama (hanya saat
@@ -214,6 +227,10 @@ class StarlinkController(app_manager.RyuApp):
         """Daftarkan switch dan kembalikan ke keadaan awal (tanpa flow rute)."""
         dpid = datapath.id
         self.datapaths[dpid] = datapath
+        if C.TIGA_DISH:     # flow switch ini akan dibersihkan: catat ulang dari nol
+            self.flow_terpasang = {k: v for k, v in self.flow_terpasang.items()
+                                   if k[0] != dpid}
+            self.force_handover = True
 
         # ── Q10 FIX: Bersihkan stale flows dari sesi sebelumnya ──────────
         self._clear_flows_on_switch(datapath)
@@ -233,7 +250,8 @@ class StarlinkController(app_manager.RyuApp):
         # LLDP (0x88cc) TIDAK kena, topology discovery tetap jalan.
         if C.is_sat(dpid):
             parser = datapath.ofproto_parser
-            for j in C.sat_nums():
+            sewilayah = C.sats_wilayah(C.wilayah(dpid))
+            for j in sewilayah:
                 if j == dpid:
                     continue                 # tak ada ISL ke diri sendiri
                 isl_port = C.isl_port(j)     # eth(target+3)
@@ -242,7 +260,7 @@ class StarlinkController(app_manager.RyuApp):
                         datapath, 1,
                         parser.OFPMatch(eth_type=eth_type, in_port=isl_port),
                         [])                  # action kosong = DROP
-            self.logger.info(f"🛡️ [ANTI-BOCOR] Default-DROP terpasang di {C.N_SAT - 1} port ISL s{dpid}")
+            self.logger.info(f"🛡️ [ANTI-BOCOR] Default-DROP terpasang di {len(sewilayah) - 1} port ISL s{dpid}")
 
     @set_ev_cls(event.EventLinkDelete, MAIN_DISPATCHER)
     def link_delete_handler(self, ev):
@@ -443,6 +461,17 @@ class StarlinkController(app_manager.RyuApp):
             # ─────────────────────────────────────────────────────────────────
         }
 
+        if C.TIGA_DISH:
+            jalur3 = self.path_tiga.get(3) or []
+            state.update({
+                "tiga_dish": True,
+                "ingress_ut3": jalur3[0] if jalur3 else None,
+                "egress_ut3": jalur3[-1] if jalur3 else None,
+                "active_route_ut3": jalur3,
+                "lokasi": {"dish": {n: dish.lokasi(n) for n in (1, 2, 3)},
+                           "gs": dish.GS_LOKASI, "pop": dish.POP_LOKASI},
+            })
+
         tmp = "controller_state.json.tmp"
         with open(tmp, 'w') as f:
             json.dump(state, f, indent=2)
@@ -477,6 +506,114 @@ class StarlinkController(app_manager.RyuApp):
         self.handover_transient_until = 0.0
         self.handover_transient_type  = None
         self.force_handover = True
+        # Mode tiga dish: lupakan hysteresis, tetapi flow_terpasang tetap
+        # mencerminkan isi switch.
+        self.egress_gs, self.nama_tiga = {}, {}
+
+    def _mesh_cocok_mode(self):
+        """False bila mesh ditulis radar dengan mode yang berbeda dari controller."""
+        satelit = self.ephemeris_data['satellites']
+        if any(int(s[1:]) > C.N_SAT for s in satelit):
+            self.logger.error("Mesh berisi slot di atas jumlah satelit: radar jalan "
+                              "dengan --tiga-dish sedangkan controller tidak?")
+            return False
+        if C.TIGA_DISH and any('elevation_ut3_deg' not in d['trajectory'][0]
+                               for d in satelit.values()):
+            self.logger.error("Mesh tidak punya data Dish3: jalankan radar dengan "
+                              "--tiga-dish")
+            return False
+        return True
+
+    def _match_ip(self, parser, in_port, ip):
+        dasar = {} if in_port is None else {'in_port': in_port}
+        return (parser.OFPMatch(eth_type=0x0800, ipv4_dst=ip, **dasar),
+                parser.OFPMatch(eth_type=0x0806, arp_tpa=ip, **dasar))
+
+    def _sinkron_flow(self, seharusnya):
+        """Samakan flow switch dengan `seharusnya`: tambah/ganti dulu, baru hapus."""
+        tambah = [(k, v) for k, v in seharusnya.items()
+                  if self.flow_terpasang.get(k) != v]
+        tambah.sort(key=lambda kv: not C.is_sat(kv[0][0]))   # satelit dulu, baru antena
+        hapus = [k for k in self.flow_terpasang if k not in seharusnya]
+
+        for (dpid, in_port, ip), keluar in tambah:
+            dp = self.datapaths.get(dpid)
+            if dp is None:
+                continue
+            port = (dp.ofproto.OFPP_IN_PORT if keluar == pop_routing.IN_PORT
+                    else keluar)
+            for match in self._match_ip(dp.ofproto_parser, in_port, ip):
+                self.add_flow(dp, 20, match,
+                              [dp.ofproto_parser.OFPActionOutput(port)])
+            self.flow_terpasang[(dpid, in_port, ip)] = keluar
+
+        if tambah and hapus:
+            hub.sleep(0.1)
+        for dpid, in_port, ip in hapus:
+            dp = self.datapaths.get(dpid)
+            if dp is not None:
+                ofp = dp.ofproto
+                for match in self._match_ip(dp.ofproto_parser, in_port, ip):
+                    dp.send_msg(dp.ofproto_parser.OFPFlowMod(
+                        datapath=dp, command=ofp.OFPFC_DELETE_STRICT, priority=20,
+                        out_port=ofp.OFPP_ANY, out_group=ofp.OFPG_ANY, match=match))
+            del self.flow_terpasang[(dpid, in_port, ip)]
+        return len(tambah), len(hapus)
+
+    def _tick_tiga_dish(self):
+        """Satu tick mode tiga dish: rute per wilayah, samakan flow, tulis state."""
+        satelit = self.ephemeris_data['satellites']
+        hasil = handover.pilih_per_wilayah(
+            self.ephemeris_data, self.G, {'egress_name': self.egress_gs},
+            is_port_alive=lambda sat_num, port: (sat_num, port) not in self.dead_ports,
+            caps=self.isl_caps, dish_ok=self.dish_ok)
+        nama = lambda s_id: satelit[s_id]['name'] if s_id else None
+        self.egress_gs = {w: nama(s) for w, s in hasil['egress_wilayah'].items()}
+        paths = {n: d['path'] for n, d in hasil['dish'].items()}
+
+        for n, d in hasil['dish'].items():
+            path = d['path']
+            sekarang = (nama(path[0]), nama(path[-1])) if path else (None, None)
+            if sekarang != self.nama_tiga.get(n):
+                self.logger.info(f"🔀 [HANDOVER/DISH{n}] ingress/egress "
+                                 f"{self.nama_tiga.get(n)} → {sekarang}")
+                self.nama_tiga[n] = sekarang
+            if not path:
+                self.logger.warning(f"[DISH{n}] Tidak ada rute (no satellite / terputus)")
+            elif len(path) == 1:
+                self.logger.info(f"[DISH{n}] {path[0]} {nama(path[0])} "
+                                 f"(elev {d['elev']:.1f}°) langsung ke ground station")
+            else:
+                self.logger.info(f"[DISH{n}] lewat ISL: "
+                                 f"{' -> '.join(nama(s) for s in path)}")
+
+        seharusnya, bentrok = pop_routing.aturan(paths)
+        if bentrok:
+            self.logger.warning(f"[FLOW] {len(bentrok)} aturan bentrok, contoh {bentrok[0]}")
+        tambah, hapus = self._sinkron_flow(seharusnya)
+        if tambah or hapus:
+            self.logger.info(f"[FLOW] {tambah} dipasang/diganti, {hapus} dihapus")
+        self.force_handover = False
+
+        # Field dua dish di controller_state.json tetap diisi untuk Dish1/Dish2.
+        self.path_tiga = {n: p or [] for n, p in paths.items()}
+        jalur1, jalur2 = self.path_tiga[1], self.path_tiga[2]
+        self.active_ingress = jalur1[0] if jalur1 else None
+        self.active_egress = jalur1[-1] if jalur1 else None
+        self.active_path = jalur1
+        self.active_ingress_ut2 = jalur2[0] if jalur2 else None
+        self.active_egress_ut2 = jalur2[-1] if jalur2 else None
+        self.active_path_ut2 = jalur2
+
+        if not any(paths.values()):
+            mode = "no-satellite"
+        elif any(p and len(p) == 1 for p in paths.values()):
+            mode = "bent-pipe"
+        else:
+            mode = "multi-hop"
+        self.active_routing_mode = mode
+        self.write_state(self.active_ingress, self.active_egress, jalur1,
+                         routing_mode=mode)
 
     def _simulation_loop(self):
         """Jantung dari Dynamic Routing dengan Make-Before-Break handover."""
@@ -531,11 +668,20 @@ class StarlinkController(app_manager.RyuApp):
                 hub.sleep(1)
                 continue
 
+            if not self._mesh_cocok_mode():
+                hub.sleep(1)
+                continue
+
             self.current_step_index = 0
             # ── QF2 FIX: Simpan timestamp untuk perbandingan berikutnya ──
             last_timestamp_wita = self.ephemeris_data.get('timestamp_wita')
             # ─────────────────────────────────────────────────────────────
             self.update_network_graph()
+
+            if C.TIGA_DISH:
+                self._tick_tiga_dish()
+                tick += 1
+                continue
 
             (ingress_sat, ingress_name,
              ingress_ut2, ingress_ut2_name,
@@ -1098,11 +1244,42 @@ class StarlinkController(app_manager.RyuApp):
                     iface_isl, delay_isl_ms, bw_mbps=2000,
                     loss_pct=loss_isl if loss_isl > 0 else None))
 
+        if C.TIGA_DISH:
+            tc_commands = (pop_routing.buang_interface_tak_ada(tc_commands)
+                           + self._tc_wilayah_penang(is_transient, hw_type))
         self._run_tc_batch(tc_commands)
 
         self.logger.info(
             f"Network Graph Updated. Links: {self.G.number_of_edges()} | "
             f"Transient: {'AKTIF ('+hw_type+')' if is_transient else 'OFF'}")
+
+    def _tc_wilayah_penang(self, is_transient, hw_type):
+        """Netem link Dish3 dan GS Malaysia (mode tiga dish), sebanding dengan
+        link Dish2 dan GS Makassar di update_network_graph."""
+        perintah = []
+        for s_id, data in self.ephemeris_data['satellites'].items():
+            sat_num = int(s_id[1:])
+            if C.wilayah(sat_num) != 2:
+                continue
+            t = data['trajectory'][self.current_step_index]
+            elev = t['elevation_ut3_deg']
+            delay_dish = t['distance_ut3_km'] / self.speed_of_light * 1000
+            delay_gs = t['distance_gw2_km'] / self.speed_of_light * 1000
+            for iface, base, delay, bw in (
+                    (f"s{C.ut3_dpid()}-eth{C.ant_port(sat_num)}",
+                     self.BASE_LOSS_UPLINK, delay_dish, 20),
+                    (f"{s_id}-eth{C.PORT_UT3}",
+                     self.BASE_LOSS_DOWNLINK, delay_dish, 150),
+                    (f"s{C.gw2_dpid()}-eth{C.ant_port(sat_num)}",
+                     self.BASE_LOSS_GW, delay_gs, 1000),
+                    (f"{s_id}-eth{C.PORT_GW2}",
+                     self.BASE_LOSS_GW, delay_gs, 1000)):
+                loss = self._compute_link_loss(
+                    base, elev, is_transient=is_transient,
+                    transient_type=hw_type, affected_interface=iface)
+                perintah.append(self.set_interface_metrics(
+                    iface, delay, bw_mbps=bw, loss_pct=loss))
+        return perintah
 
     def calculate_handover_points(self):
         """

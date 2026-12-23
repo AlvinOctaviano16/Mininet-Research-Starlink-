@@ -41,7 +41,10 @@ async function fetchAPI() {
                 routingMode = 'multi-hop';
                 ingressUt2Id   = null;
                 egressUt2Id    = null;
-                ['ut1','ut2'].forEach(p => {
+                ingressUt3Id   = null;
+                egressUt3Id    = null;
+                activeRouteUt3 = [];
+                ['ut1','ut2','ut3'].forEach(p => {
                     document.getElementById(p+'-ingress').textContent = '—';
                     document.getElementById(p+'-mode').textContent = '—';
                     document.getElementById(p+'-mode').className = 'ut-v';
@@ -70,6 +73,10 @@ async function fetchAPI() {
                 ingressUt2Id   = stateData.ingress_ut2      || null;
                 egressUt2Id    = stateData.egress_ut2       || null;
                 activeRouteUt2 = stateData.active_route_ut2 || [];
+                if (stateData.tiga_dish) setupTigaDish(stateData.lokasi);
+                ingressUt3Id   = sats[stateData.ingress_ut3] ? stateData.ingress_ut3 : null;
+                egressUt3Id    = sats[stateData.egress_ut3]  ? stateData.egress_ut3  : null;
+                activeRouteUt3 = (stateData.active_route_ut3 || []).filter(id => sats[id]);
 
                 if (stateData.state_stale) {
                     console.warn('[STALE] Controller state lebih lama dari ephemeris — skip routing data');
@@ -105,7 +112,10 @@ async function fetchAPI() {
                         : 'Semua normal';
 
                 // Judul panel per dish, dengan profil FOV bila aktif
-                for (const [n, place] of [['1', 'Bulukumba'], ['2', 'Pare-Pare']]) {
+                const tempat = tigaDish
+                    ? [['1', 'Gowa'], ['2', 'Pare-Pare'], ['3', 'Penang']]
+                    : [['1', 'Bulukumba'], ['2', 'Pare-Pare']];
+                for (const [n, place] of tempat) {
                     const profil = (stateData.dish || {})['ut' + n];
                     document.getElementById('ut' + n + '-title').textContent =
                         `▸ Dish${n} · ${place}` +
@@ -114,11 +124,19 @@ async function fetchAPI() {
 
                 // ── Routing per-terminal (UT1 & UT2 dipisah) ──────
                 fillUT('ut1', ingressId, activeRoute, sats);
-                fillUT('ut2', ingressUt2Id, activeRouteUt2, sats);
+                fillUT('ut2', ingressUt2Id, activeRouteUt2, sats,
+                       tigaDish ? 'elevation_ut2_deg' : 'elevation_deg');
+                if (tigaDish) fillUT('ut3', ingressUt3Id, activeRouteUt3, sats, 'elevation_ut3_deg');
                 document.getElementById('hw-egress-shared').innerHTML =
                     egressId && sats[egressId]
                         ? `${egressId} (${sats[egressId].name}) · <span class="hl-white">${sats[egressId].trajectory[0].distance_gw_km.toFixed(0)} km</span>`
                         : '—';
+                // Mode tiga dish: egress tidak bersama, satu per ground station.
+                if (tigaDish) {
+                    const mks = [...new Set([egressId, egressUt2Id].filter(Boolean))].join(', ');
+                    document.getElementById('hw-egress-shared').textContent =
+                        `Mks: ${mks || '—'} · MY: ${egressUt3Id || '—'}`;
+                }
 
                 // ── QH4 FIX: Deduplikasi dead links sebelum render ─
                 // MASALAH LAMA: dead_links disimpan dua arah di controller
@@ -167,6 +185,9 @@ async function fetchAPI() {
                         relaySet.add(activeRouteUt2[i]);
                     }
                 }
+                for (let i = 1; i < activeRouteUt3.length - 1; i++) {
+                    relaySet.add(activeRouteUt3[i]);
+                }
             }
 
             // ── Build position map ───────────────────────────────
@@ -177,7 +198,7 @@ async function fetchAPI() {
                 const lat        = traj.latitude;
                 const lon        = traj.longitude;
                 const alt_meters = traj.altitude_km * 1000;
-                const elev       = traj.elevation_deg.toFixed(1);
+                const elev       = elevasiSat(traj).toFixed(1);
 
                 const satPos = Cesium.Cartesian3.fromDegrees(lon, lat, alt_meters);
                 posMap[s_id] = satPos;
@@ -186,6 +207,7 @@ async function fetchAPI() {
                 const isEgress     = ctrlOnline && s_id === egressId;
                 const isIngressUt2 = ctrlOnline && s_id === ingressUt2Id && !isIngress && !isEgress;
                 const isEgressUt2  = ctrlOnline && s_id === egressUt2Id && !isIngress && !isEgress && !isIngressUt2;
+                const isIngressUt3 = ctrlOnline && (s_id === ingressUt3Id || s_id === egressUt3Id);
                 const isRelay      = ctrlOnline && relaySet.has(s_id) && !isIngressUt2 && !isEgressUt2;
 
                 let dotColor, dotSize;
@@ -193,6 +215,7 @@ async function fetchAPI() {
                 else if (isEgress)     { dotColor = COL_EGRESS;   dotSize = 12; }
                 else if (isIngressUt2) { dotColor = COL_SIG_UT2;  dotSize = 12; }
                 else if (isEgressUt2)  { dotColor = COL_SIG_UT2;  dotSize = 12; }
+                else if (isIngressUt3) { dotColor = COL_SIG_UT3;  dotSize = 12; }
                 else if (isRelay)      { dotColor = COL_RELAY;    dotSize = 11; }
                 else                   { dotColor = COL_IDLE;     dotSize = 7;  }
 
@@ -216,7 +239,8 @@ async function fetchAPI() {
                     labelBg    = new Cesium.Color(0, 0.02, 0.06, 0.72);
                 }
 
-                const isIdleSat = !isIngress && !isEgress && !isIngressUt2 && !isEgressUt2 && !isRelay;
+                const isIdleSat = !isIngress && !isEgress && !isIngressUt2 && !isEgressUt2 &&
+                                  !isIngressUt3 && !isRelay;
                 const satEntity = viewer.entities.add({
                     id:       s_id + '_sat',
                     position: satPos,
@@ -242,6 +266,13 @@ async function fetchAPI() {
                 // Sinyal UT2 (Pare-Pare) — biru cyan
                 if (ingressUt2Id && posMap[ingressUt2Id]) {
                     signalEntities.push(makeSignalLine(user2Pos, posMap[ingressUt2Id], COL_SIG_UT2, 5.0));
+                }
+                // Dish3 (Penang) dan downlink ke GS Malaysia
+                if (ingressUt3Id && posMap[ingressUt3Id]) {
+                    signalEntities.push(makeSignalLine(user3Pos, posMap[ingressUt3Id], COL_SIG_UT3, 5.0));
+                }
+                if (egressUt3Id && posMap[egressUt3Id]) {
+                    signalEntities.push(makeSignalLine(gateway2Pos, posMap[egressUt3Id], COL_SIG_GW, 5.0));
                 }
             }
 
@@ -280,6 +311,18 @@ async function fetchAPI() {
                     if (posMap[a] && posMap[b]) {
                         signalEntities.push(makeActiveIslLineUT2(posMap[a], posMap[b]));
                     }
+                }
+            }
+
+            if (ctrlOnline && showRoutes) {
+                for (let i = 0; i < activeRouteUt3.length - 1; i++) {
+                    const a = activeRouteUt3[i], b = activeRouteUt3[i + 1];
+                    if (posMap[a] && posMap[b]) {
+                        signalEntities.push(makeActiveIslLineUT2(posMap[a], posMap[b], '#ff66cc'));
+                    }
+                }
+                if (egressUt3Id && posMap[egressUt3Id]) {
+                    signalEntities.push(makeEgressDownlink(posMap[egressUt3Id], COL_SIG_UT3, 5.0, gateway2Pos));
                 }
             }
 
