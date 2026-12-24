@@ -144,22 +144,32 @@ def satu_run(nama, framework, trace, opsi, folder):
         detik = opsi.nyata
         tujuan = net.get('pop').IP()
         jeda = 0.05
-        pings = {h: net.get(h).popen(
-            ['ping', '-D', '-i', str(jeda), '-c', str(int(detik / jeda)), '-W', '2', tujuan],
-            stdout=sp.PIPE, stderr=sp.STDOUT, text=True) for h in ('dish1', 'dish2')}
+        # Ke berkas, bukan pipe: pipe 64 KB penuh membuat ping macet.
+        keluaran = {h: f'{folder}/{nama}_ping_{h}.txt' for h in ('dish1', 'dish2')}
+        pings = {}
+        for h, berkas in keluaran.items():
+            with open(berkas, 'w') as f:
+                pings[h] = net.get(h).popen(
+                    ['ping', '-D', '-i', str(jeda), '-c', str(int(detik / jeda)),
+                     '-W', '2', tujuan], stdout=f, stderr=sp.STDOUT)
         mulai = time.time()
         for n in range(detik):
             time.sleep(max(0, mulai + n - time.time()))
             suntik(opsi.bertahap + 1 + n)
         ping = {}
         for h, p in pings.items():
-            sampel = baca_ping(p.communicate(timeout=30)[0])
+            p.wait(timeout=30)
+            with open(keluaran[h]) as f:
+                sampel = baca_ping(f.read())
             ping[h] = {'mulai': mulai, 'jeda': jeda, 'kirim': int(detik / jeda),
                        'rtt': {s: v[1] for s, v in sampel.items()}}
         print(f'  {nama}: ' + ', '.join(
             f'{h} loss {100 * (1 - len(p["rtt"]) / p["kirim"]):.2f}%'
             for h, p in ping.items()), flush=True)
-        hasil = {'nama': nama, 'framework': framework, 'bertahap': rekam, 'ping': ping}
+        pindah = [e for e in baca_state().get('handover_events', [])
+                  if e['mesh_tick'] > opsi.bertahap]
+        hasil = {'nama': nama, 'framework': framework, 'bertahap': rekam, 'ping': ping,
+                 'pindah': pindah}
         tulis_json(f'{folder}/{nama}.json', hasil)
         return hasil
     finally:
@@ -211,6 +221,11 @@ def laporan(runs):
                     if a[kolom] != b[kolom]]
             baris.append(f'- {r["nama"]} {kolom}: '
                          + (f'BEDA di tick {beda}' if beda else 'identik'))
+    baris += ['', '## Perpindahan satelit selama fase waktu nyata']
+    for r in runs:
+        baris.append(f'- {r["nama"]}: {len(r["pindah"])} (tick '
+                     + ', '.join(str(t) for t in sorted({e["mesh_tick"] for e in r["pindah"]}))
+                     + ')')
     baris += ['', '## RTT dan loss (selisih mutlak per detik antar pasangan run)',
               '| Pasangan | selisih RTT median (ms) | selisih RTT p95 (ms) | selisih loss (poin %) |',
               '|---|---|---|---|']
