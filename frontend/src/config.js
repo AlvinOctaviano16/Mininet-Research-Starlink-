@@ -7,6 +7,8 @@ export function apiBase(search = '', env = {}) {
 // Radar menulis tiap 1 detik. Poll dua kali lebih cepat agar tidak ada tick
 // yang terlewat hanya karena fase poll dan fase tulis bergeser.
 export const POLL_MS = 500;
+// Jarak antar-frame saat gerak halus menyala (sekitar 20 fps).
+export const FRAME_MS = 48;
 export const FETCH_TIMEOUT_MS = 4000;
 
 // Controller wajar tertinggal beberapa tick: pada 40 slot dengan mode TC

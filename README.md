@@ -69,7 +69,21 @@ npm run mock -- --dish 2 --sats 15 --legacy
 
 - API lain: buka `http://127.0.0.1:3000/?api=http://host:port`.
 - Memakai `/api/snapshot` bila ada; bila 404, memakai `/api/satellites` dan `/api/state`.
-- Tanpa internet, peta OpenStreetMap diganti peta bawaan CesiumJS yang kasar.
+- Peta bawaan "Citra satelit" disajikan lokal dan tetap tampil tanpa internet.
+  "Peta jalan" (OpenStreetMap) butuh internet.
+- **Matikan "Gerak Halus" saat mengukur RTT di komputer yang sama.** Saat menyala,
+  peta dirender sekitar 20 kali per detik dan memakai GPU/CPU. Saat mati, peta
+  dirender sekali per tick. Pilihan ini diingat browser.
+- Dengan "Gerak Halus", posisi satelit bergeser di antara dua tick radar, jadi
+  gambar tertinggal paling lama sekitar satu tick. Panel selalu menampilkan data terbaru.
+- Ukuran dan bentuk satelit adalah ilustrasi per versi (`scripts/build-models.mjs`),
+  jauh lebih besar dari skala sebenarnya. Pulsa pada rute hanya penanda arah
+  terminal ke gateway, bukan laju paket.
+- Klik satelit: garis putih adalah wilayah yang melihatnya pada elevasi 25° atau lebih.
+- Asal citra di `public/earth/`: NASA Blue Marble dan Black Marble (dunia, dari paket npm
+  `three-globe`), dan ESA WorldCover Sentinel-2 2021 (Asia Tenggara, CC BY 4.0, memuat data
+  Copernicus Sentinel yang dimodifikasi). Laut pada citra ini memakai Blue Marble.
+  Kredit di layar jangan dihapus.
 - "Delay ISL" dihitung dari jarak antarsatelit, bukan hasil pengukuran, dan tidak
   termasuk uplink dan downlink.
 - Untuk API baru, dish tambahan cukup muncul di `terminals`; kode frontend tidak perlu diubah.

@@ -99,7 +99,7 @@ export class Panels {
             ...model.terminals.map(t => legend('legend-dot', terminalColors(t.index).accent, `Ingress dan sinyal ${t.short}`)),
             legend('legend-dot', COLORS.egress, 'Egress dan sinyal ground station'),
             legend('legend-dot', COLORS.relay, 'Satelit relay'),
-            legend('legend-dot', COLORS.idle, 'Satelit idle'),
+            legend('legend-dot', COLORS.idle, 'Satelit idle (panel surya 1: v1.x, 2: v2 mini/v3)'),
             ...model.terminals.map(t => legend('legend-line', terminalColors(t.index).route, `Rute ISL ${t.short}`)),
             legend('legend-line', COLORS.isl, 'ISL aktif (batas per versi satelit)'),
             legend('legend-line dashed', COLORS.dead, 'ISL putus'),

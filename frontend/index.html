@@ -10,12 +10,20 @@
 <div id="label-overlay"></div>
 <div id="hud">
     <div id="layers-panel">
-        <span class="lp-title">LAYERS</span>
+        <div class="lp-group"><span class="lp-title">LAYERS</span>
         <label class="layer-toggle"><input type="checkbox" data-layer="routes" checked>Rute ISL</label>
         <label class="layer-toggle"><input type="checkbox" data-layer="islIdle" checked>ISL Idle</label>
         <label class="layer-toggle"><input type="checkbox" data-layer="signals" checked>Sinyal</label>
         <label class="layer-toggle"><input type="checkbox" data-layer="labels" checked>Label</label>
         <label class="layer-toggle"><input type="checkbox" data-layer="idleSats" checked>Satelit Idle</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="trails" checked>Jejak</label></div>
+        <div class="lp-group"><span class="lp-title">TAMPILAN</span>
+        <select class="map-style" data-view="style" aria-label="Gaya peta">
+            <option value="satellite">Citra satelit</option>
+            <option value="streets">Peta jalan</option>
+        </select>
+        <label class="layer-toggle" title="Terang-gelap menurut jam komputer"><input type="checkbox" data-view="dayNight">Siang/Malam</label>
+        <label class="layer-toggle" title="Matikan saat mengukur RTT di komputer yang sama"><input type="checkbox" data-view="smooth">Gerak Halus</label></div>
     </div>
 
     <div id="status-panel" class="panel">

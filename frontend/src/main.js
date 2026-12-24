@@ -16,7 +16,7 @@ import { $ } from './dom.js';
 
 const FAILURES_BEFORE_OFFLINE = 3;
 
-const layers = { routes: true, islIdle: true, signals: true, labels: true, idleSats: true };
+const layers = {};   // diisi dari kotak centang di index.html
 const history = new History();
 const lag = new LagMonitor();
 const client = new ApiClient(apiBase(location.search, import.meta.env));
@@ -35,7 +35,7 @@ let hovered = null;
 const mouse = { x: 0, y: 0 };
 
 function render() {
-    scene.update(model, layers);
+    scene.update(model, layers, selected);
     labels.update(model, layers);
     renderPopup(model, selected);
     renderTooltip(model, hovered, mouse);
@@ -81,13 +81,13 @@ function select(id) {
     selected = id;
     $('btn-deselect').hidden = false;
     camera.focus(model.sats[id]);
-    renderPopup(model, selected);
+    render();
 }
 
 function deselect() {
     selected = null;
     $('btn-deselect').hidden = true;
-    renderPopup(model, null);
+    render();
 }
 
 for (const box of document.querySelectorAll('[data-layer]')) {
@@ -99,6 +99,29 @@ for (const box of document.querySelectorAll('[data-layer]')) {
     });
 }
 $('label-overlay').classList.toggle('labels-hidden', !layers.labels);
+// Pilihan tampilan diingat di browser ini.
+const saved = JSON.parse(localStorage.getItem('sim-view') ?? '{}');
+const view = {
+    style: 'satellite', dayNight: false,
+    smooth: !matchMedia('(prefers-reduced-motion: reduce)').matches, ...saved,
+};
+function applyView() {
+    scene.earth.setStyle(view.style);
+    scene.earth.setDayNight(view.dayNight);
+    scene.setSmooth(view.smooth);
+    scene.viewer.scene.requestRender();
+}
+for (const input of document.querySelectorAll('[data-view]')) {
+    const key = input.dataset.view;
+    const prop = input.type === 'checkbox' ? 'checked' : 'value';
+    input[prop] = view[key];
+    input.addEventListener('change', () => {
+        view[key] = input[prop];
+        localStorage.setItem('sim-view', JSON.stringify(view));
+        applyView();
+    });
+}
+applyView();
 $('btn-free-cam').addEventListener('click', () => camera.toggle());
 $('btn-reset-cam').addEventListener('click', () => { deselect(); camera.reset(); });
 $('btn-deselect').addEventListener('click', deselect);

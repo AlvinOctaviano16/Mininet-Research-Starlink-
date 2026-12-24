@@ -6,7 +6,7 @@ export function homeView(model) {
     const sites = [...model.terminals, ...model.gateways];
     let spread = 0;
     for (const a of sites) for (const b of sites) spread = Math.max(spread, distanceKm(a, b));
-    if (spread < 600) return { lat: -5.20, lon: 119.46, pitch: -52, range: 1650000 };
+    if (spread < 600) return { lat: -5.20, lon: 119.46, pitch: -58, range: 2500000 };
     const mid = key => {
         const v = sites.map(s => s[key]);
         return (Math.min(...v) + Math.max(...v)) / 2;
