@@ -133,7 +133,13 @@ $('ho-clear').addEventListener('click', event => {
 });
 
 const { canvas } = scene.viewer.scene;
-const pickSat = position => scene.viewer.scene.pick(position)?.id?.satId ?? null;
+// Garis dan jejak bertemu tepat di satelit dan bisa menutupinya, jadi bila yang
+// kena bukan satelit, lapisan di bawahnya ikut diperiksa.
+function pickSat(position) {
+    const top = scene.viewer.scene.pick(position);
+    if (!top || top.id?.satId) return top?.id.satId ?? null;
+    return scene.viewer.scene.drillPick(position, 6).find(hit => hit.id?.satId)?.id.satId ?? null;
+}
 const input = new ScreenSpaceEventHandler(canvas);
 input.setInputAction(click => {
     const id = pickSat(click.position);
