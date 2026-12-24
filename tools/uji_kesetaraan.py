@@ -162,7 +162,8 @@ def satu_run(nama, framework, trace, opsi, folder):
             with open(keluaran[h]) as f:
                 sampel = baca_ping(f.read())
             ping[h] = {'mulai': mulai, 'jeda': jeda, 'kirim': int(detik / jeda),
-                       'rtt': {s: v[1] for s, v in sampel.items()}}
+                       'rtt': {s: v[1] for s, v in sampel.items()},
+                       'kirim_pada': {s: v[0] - v[1] / 1000 for s, v in sampel.items()}}
         print(f'  {nama}: ' + ', '.join(
             f'{h} loss {100 * (1 - len(p["rtt"]) / p["kirim"]):.2f}%'
             for h, p in ping.items()), flush=True)
@@ -193,14 +194,15 @@ def beda_run(a, b):
     selisih, loss = [], []
     for h in a['ping']:
         pa, pb = a['ping'][h], b['ping'][h]
-        per_detik = round(1 / pa['jeda'])
 
-        def median(p, d):
-            r = [p['rtt'][s] for s in range(d * per_detik + 1, (d + 1) * per_detik + 1)
-                 if s in p['rtt']]
-            return st.median(r) if r else None
-        for d in range(pa['kirim'] // per_detik):
-            x, y = median(pa, d), median(pb, d)
+        def per_detik(p):       # menurut jam, bukan nomor urut: ping bisa tertahan
+            isi = {}
+            for s, rtt in p['rtt'].items():
+                isi.setdefault(int(p['kirim_pada'][s] - p['mulai']), []).append(rtt)
+            return {d: st.median(r) for d, r in isi.items()}
+        ma, mb = per_detik(pa), per_detik(pb)
+        for d in sorted(set(ma) | set(mb)):
+            x, y = ma.get(d), mb.get(d)
             if x is not None and y is not None:
                 selisih.append(abs(x - y))
         loss.append(abs(len(pa['rtt']) - len(pb['rtt'])) / pa['kirim'] * 100)
