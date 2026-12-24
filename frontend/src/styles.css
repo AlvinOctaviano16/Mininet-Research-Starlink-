@@ -64,22 +64,12 @@ body {
     border-radius: 50%;
     background: #00ffcc;
     margin-right: 6px;
-    animation: blink 1.2s infinite;
+    box-shadow: 0 0 6px #00ffcc;   /* tanpa animasi: layar statis tidak perlu digambar terus */
 }
 
 #connection-dot.offline {
     background: #ff3333;
-    animation: blink-red 1.2s infinite;
-}
-
-@keyframes blink {
-    0%, 100% { opacity: 1; }
-    50%       { opacity: 0.2; }
-}
-
-@keyframes blink-red {
-    0%, 100% { opacity: 1; }
-    50%       { opacity: 0.15; }
+    box-shadow: 0 0 6px #ff3333;
 }
 
 /* ── Controller Offline Banner ───────────────────────────── */
@@ -591,7 +581,7 @@ body {
 /* Terbaca di atas peta terang */
 #tick-badge, #source-badge.live, #source-badge.offline { background: rgba(0,10,20,0.85); }
 #tick-badge { padding: 1px 8px; border-radius: 3px; color: rgba(0,255,204,0.85); }
-#sat-info-popup { bottom: auto; top: 70px; }
+#sat-info-popup { bottom: auto; top: 92px; }
 #timeline-panel { width: 430px; }
 #timeline-panel h3 { white-space: nowrap; }
 .dc-legend { flex-wrap: wrap; gap: 4px 14px; }

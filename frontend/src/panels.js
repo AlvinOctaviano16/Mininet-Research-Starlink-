@@ -136,6 +136,7 @@ export class Panels {
         setText($('stat-dead-links'), !ctrl ? DASH : !broken.length ? 'Semua normal' : [
             model.deadLinks.length && `${model.deadLinks.length} link`,
             model.deadPorts.length && `${model.deadPorts.length} port`].filter(Boolean).join(', ') + ' putus');
+        $('stat-dead-links').className = `stat-value ${!ctrl ? 'dim' : broken.length ? 'red' : 'green'}`;
         setText($('cs-relay'), ctrl ? String(relayCount(model)) : DASH);
         setText($('cs-isl'), ctrl ? String(model.links.length) : DASH);
         setText($('cs-hops'), ctrl ? model.terminals.map(t => hops(t.path)).join(' / ') : DASH);
