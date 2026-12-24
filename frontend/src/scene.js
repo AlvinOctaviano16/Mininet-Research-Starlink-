@@ -97,6 +97,10 @@ export class SatScene {
             // Render hanya saat kamera atau data berubah, atau saat gerak halus menyala.
             requestRenderMode: true, maximumRenderTimeChange: Infinity,
         });
+        // Pengelompokan entity bawaan Cesium (tidak dipakai di sini) membaca heading tiap
+        // frame. Pembulatannya menggeser kamera terkunci, lalu Cesium merender terus.
+        // Properti ini internal: periksa lagi saat versi Cesium dinaikkan.
+        this.viewer.dataSourceDisplay.defaultDataSource.clustering._removeEventListener?.();
         this.earth = new Earth(this.viewer);
         const { primitives } = this.viewer.scene;
         const points = primitives.add(new PointPrimitiveCollection());

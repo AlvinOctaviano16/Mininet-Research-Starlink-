@@ -1,6 +1,8 @@
 import { BoundingSphere, Cartesian3, HeadingPitchRange, Math as CMath, Matrix4 } from 'cesium';
 import { distanceKm } from './model.js';
 
+const SETTLE_MS = 3000;   // lama inersia kamera setelah input terakhir
+
 /** Tampilan awal yang memuat semua terminal dan gateway. */
 export function homeView(model) {
     const sites = [...model.terminals, ...model.gateways];
@@ -21,6 +23,23 @@ export class CameraControl {
         this.free = false;
         this.view = null;
         this.onChange = onChange;
+        // Pemeriksaan tabrakan dengan bumi menghitung ulang posisi kamera terkunci
+        // tiap frame. Pembulatannya terbaca sebagai gerakan dan memicu render terus,
+        // jadi saat terkunci pemeriksaan hanya menyala selama pengguna menggerakkan kamera.
+        this.controller = satScene.viewer.scene.screenSpaceCameraController;
+        for (const type of ['pointerdown', 'pointermove', 'wheel']) {
+            satScene.viewer.canvas.addEventListener(type, event => {
+                if (type !== 'pointermove' || event.buttons) this.#guard();
+            }, { capture: true, passive: true });
+        }
+    }
+
+    #guard() {
+        this.controller.enableCollisionDetection = true;
+        clearTimeout(this.settle);
+        this.settle = setTimeout(() => {
+            this.controller.enableCollisionDetection = this.free;
+        }, SETTLE_MS);
     }
 
     /** Pasang tampilan awal, dan ulangi hanya bila susunan lokasi berubah. */
@@ -39,6 +58,7 @@ export class CameraControl {
     #lock() {
         this.camera.lookAt(...this.#target());
         this.free = false;
+        this.controller.enableCollisionDetection = false;
         this.onChange();
     }
 
@@ -46,6 +66,7 @@ export class CameraControl {
         this.camera.cancelFlight();
         this.camera.lookAtTransform(Matrix4.IDENTITY);
         this.free = true;
+        this.controller.enableCollisionDetection = true;
         this.onChange();
     }
 

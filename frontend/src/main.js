@@ -146,7 +146,9 @@ input.setInputAction(move => {
     canvas.style.cursor = hovered ? 'pointer' : 'default';
     renderTooltip(model, hovered, mouse);
 }, ScreenSpaceEventType.MOUSE_MOVE);
-scene.viewer.camera.changed.addEventListener(() => {
+// moveStart, bukan changed: changed membaca heading tiap frame, yang menggeser
+// kamera terkunci akibat pembulatan dan memicu render terus-menerus.
+scene.viewer.camera.moveStart.addEventListener(() => {
     hovered = null;
     $('hover-tooltip').hidden = true;
 });
