@@ -31,6 +31,7 @@ const panels = new Panels();
 let model = null;
 let failures = 0;
 let selected = null;
+let unlockedBySelect = false;   // kamera dilepas oleh klik satelit, bukan oleh tombol
 let hovered = null;
 const mouse = { x: 0, y: 0 };
 
@@ -79,6 +80,7 @@ async function tick() {
 function select(id) {
     if (!model.sats[id]) return;
     selected = id;
+    unlockedBySelect ||= !camera.free;
     $('btn-deselect').hidden = false;
     camera.focus(model.sats[id]);
     render();
@@ -86,6 +88,7 @@ function select(id) {
 
 function deselect() {
     selected = null;
+    unlockedBySelect = false;
     $('btn-deselect').hidden = true;
     render();
 }
@@ -122,10 +125,16 @@ for (const input of document.querySelectorAll('[data-view]')) {
     });
 }
 applyView();
-$('btn-free-cam').addEventListener('click', () => camera.toggle());
+$('btn-free-cam').addEventListener('click', () => { unlockedBySelect = false; camera.toggle(); });
 $('btn-reset-cam').addEventListener('click', () => { deselect(); camera.reset(); });
-$('btn-deselect').addEventListener('click', deselect);
-$('sat-info-close').addEventListener('click', deselect);
+// Menutup satelit mengembalikan kamera ke keadaan sebelum satelit diklik.
+function close() {
+    const relock = unlockedBySelect && camera.free;
+    deselect();
+    if (relock) camera.reset();
+}
+$('btn-deselect').addEventListener('click', close);
+$('sat-info-close').addEventListener('click', close);
 $('ho-clear').addEventListener('click', event => {
     event.stopPropagation();
     history.clearHandovers();

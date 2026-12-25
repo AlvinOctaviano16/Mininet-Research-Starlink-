@@ -20,16 +20,11 @@ export const LAG_WARNING_TICKS = 10;
 export const SPEED_OF_LIGHT_KM_S = 299792.458;
 export const MIN_ELEVATION_DEG = 25;
 
-// Warna per terminal, menurut urutan. Terminal ke-7 dan seterusnya berulang.
-const TERMINAL_COLORS = [
-    { accent: '#ff4444', route: '#ffee00', ground: '#66ff88' },
-    { accent: '#44ddff', route: '#44ddff', ground: '#44ddff' },
-    { accent: '#ff66cc', route: '#ff66cc', ground: '#ff66cc' },
-    { accent: '#b18cff', route: '#b18cff', ground: '#b18cff' },
-    { accent: '#7dff7a', route: '#7dff7a', ground: '#7dff7a' },
-    { accent: '#ffa07a', route: '#ffa07a', ground: '#ffa07a' },
-];
-export const terminalColors = index => TERMINAL_COLORS[index % TERMINAL_COLORS.length];
+// Satu warna per terminal untuk lokasi, sinyal, ingress, dan rutenya. Merah,
+// oranye, dan kuning tidak dipakai karena berarti putus, egress, dan relay.
+// Terminal ke-7 dan seterusnya berulang.
+const TERMINAL_COLORS = ['#5dff8f', '#44ddff', '#ff66cc', '#b18cff', '#d8c8a8', '#7f9bff'];
+export const terminalColor = index => TERMINAL_COLORS[index % TERMINAL_COLORS.length];
 
 export const COLORS = {
     egress: '#ff8800',

@@ -32,7 +32,7 @@ body {
 
 #status-panel h3 {
     font-family: 'Orbitron', monospace;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: #00ffcc;
     letter-spacing: 2.5px;
@@ -47,7 +47,7 @@ body {
     justify-content: space-between;
     align-items: center;
     margin: 5px 0;
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .stat-label { color: rgba(0,255,204,0.6); }
@@ -79,7 +79,7 @@ body {
     background: rgba(255, 40, 40, 0.15);
     border: 1px solid rgba(255, 40, 40, 0.5);
     border-radius: 4px;
-    font-size: 10px;
+    font-size: 11px;
     color: #ff6666;
     text-align: center;
     letter-spacing: 1px;
@@ -92,7 +92,7 @@ body {
     background: rgba(255, 200, 0, 0.12);
     border: 1px solid rgba(255, 200, 0, 0.4);
     border-radius: 4px;
-    font-size: 10px;
+    font-size: 11px;
     color: #ffdd00;
     text-align: center;
     letter-spacing: 1px;
@@ -113,7 +113,7 @@ body {
 
 #handover-panel h3 {
     font-family: 'Orbitron', monospace;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: #ff4444;
     letter-spacing: 2.5px;
@@ -128,13 +128,13 @@ body {
     align-items: flex-start;
     margin: 7px 0;
     gap: 8px;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.5;
 }
 
 .handover-badge {
     font-family: 'Orbitron', monospace;
-    font-size: 9px;
+    font-size: 11px;
     font-weight: 700;
     padding: 2px 6px;
     border-radius: 3px;
@@ -161,8 +161,12 @@ body {
     border: 1px solid rgba(0,255,204,0.2);
     border-radius: 6px;
     padding: 10px 14px;
-    font-size: 10.5px;
-    pointer-events: none;
+    font-size: 12px;
+    pointer-events: auto;
+}
+#legend h3 {
+    font-family: 'Orbitron', monospace; font-size: 11px; color: #00ffcc;
+    letter-spacing: 1.5px; text-transform: uppercase;
 }
 
 .legend-item {
@@ -189,7 +193,7 @@ body {
     position: absolute;
     bottom: 20px; right: 14px;
     font-family: 'Orbitron', monospace;
-    font-size: 10px;
+    font-size: 11px;
     color: rgba(0,255,204,0.5);
     letter-spacing: 2px;
 }
@@ -199,7 +203,7 @@ body {
     position: absolute;
     bottom: 38px; right: 14px;
     font-family: 'Orbitron', monospace;
-    font-size: 9px;
+    font-size: 11px;
     letter-spacing: 1.5px;
     padding: 3px 8px;
     border-radius: 3px;
@@ -230,7 +234,7 @@ body {
 
 .cam-btn {
     font-family: 'Share Tech Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 1px;
     padding: 6px 12px;
     border-radius: 4px;
@@ -264,12 +268,12 @@ body {
     pointer-events: auto;
     z-index: 20;
     min-width: 280px;
-    font-size: 11px;
+    font-size: 12px;
 }
 
 #sat-info-popup h4 {
     font-family: 'Orbitron', monospace;
-    font-size: 10px;
+    font-size: 11px;
     color: #00ffcc;
     letter-spacing: 2px;
     margin-bottom: 8px;
@@ -303,7 +307,7 @@ body {
     border-radius: 6px;
     padding: 1px 5px;
     font-family: 'Share Tech Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     color: #ffffff;
     white-space: nowrap;
     text-shadow: 0 1px 2px rgba(0,0,0,0.8);
@@ -315,7 +319,7 @@ body {
 
 .sat-label .sat-id   { font-weight: bold; }
 .sat-label .sat-elev { opacity: 0.85; margin-left: 4px; }
-.sat-label .sat-role { display: block; font-size: 8px; opacity: 0.9; margin-top: 1px; }
+.sat-label .sat-role { display: block; font-size: 11px; opacity: 0.9; margin-top: 1px; }
 
 .ground-label {
     position: absolute;
@@ -324,7 +328,7 @@ body {
     border-radius: 5px;
     padding: 3px 9px;
     font-family: 'Share Tech Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: bold;
     text-shadow: 0 1px 2px rgba(0,0,0,0.8);
     box-shadow: 0 2px 8px rgba(0,0,0,0.3);
@@ -337,7 +341,7 @@ body {
     display: flex; align-items: center; justify-content: space-between;
 }
 .panel-header .collapse-icon {
-    font-size: 11px; opacity: 0.55; transition: transform 0.25s;
+    font-size: 12px; opacity: 0.55; transition: transform 0.25s;
 }
 .collapsed .panel-header .collapse-icon { transform: rotate(-90deg); }
 .panel-body {
@@ -358,12 +362,12 @@ body {
     flex-wrap: wrap; max-width: calc(100vw - 670px); justify-content: center;
 }
 #layers-panel .lp-title {
-    font-family: 'Orbitron', monospace; font-size: 9px;
+    font-family: 'Orbitron', monospace; font-size: 11px;
     color: #00ffcc; letter-spacing: 1.5px;
 }
 .layer-toggle {
     display: flex; align-items: center; gap: 6px;
-    font-size: 10.5px; color: rgba(255,255,255,0.85);
+    font-size: 12px; color: rgba(255,255,255,0.85);
     cursor: pointer; user-select: none; white-space: nowrap;
 }
 .layer-toggle input {
@@ -393,7 +397,7 @@ body {
     border-radius: 4px; padding: 5px 8px;
 }
 .const-stat .cs-label {
-    font-size: 8px; color: rgba(0,255,204,0.6);
+    font-size: 11px; color: rgba(0,255,204,0.6);
     letter-spacing: 0.5px; text-transform: uppercase;
 }
 .const-stat .cs-value {
@@ -409,12 +413,12 @@ body {
     border: 1px solid rgba(255,255,255,0.1);
 }
 .ut-title {
-    font-family: 'Orbitron', monospace; font-size: 9.5px;
+    font-family: 'Orbitron', monospace; font-size: 11px;
     letter-spacing: 1px; margin-bottom: 6px; font-weight: 700;
 }
 .ut-row {
     display: flex; justify-content: space-between;
-    align-items: baseline; margin: 3px 0; font-size: 10.5px; gap: 8px;
+    align-items: baseline; margin: 3px 0; font-size: 12px; gap: 8px;
 }
 .ut-k { color: rgba(255,255,255,0.5); flex-shrink: 0; }
 .ut-v { color: #fff; font-weight: bold; text-align: right; word-break: break-word; }
@@ -424,7 +428,7 @@ body {
 .egress-shared {
     display: flex; justify-content: space-between; align-items: baseline;
     margin-top: 8px; padding-top: 8px; gap: 8px;
-    border-top: 1px solid rgba(255,136,0,0.2); font-size: 10.5px;
+    border-top: 1px solid rgba(255,136,0,0.2); font-size: 12px;
 }
 .egress-shared .ut-k { color: #ff8800; }
 
@@ -438,14 +442,14 @@ body {
     box-shadow: 0 0 24px rgba(0,255,204,0.08), inset 0 0 30px rgba(0,0,0,0.4);
 }
 #timeline-panel h3 {
-    font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700;
+    font-family: 'Orbitron', monospace; font-size: 12px; font-weight: 700;
     color: #00ffcc; letter-spacing: 1.5px; text-transform: uppercase;
     margin-bottom: 10px; border-bottom: 1px solid rgba(0,255,204,0.2);
     padding-bottom: 8px;
 }
-.ho-stats-inline { opacity: 0.55; font-weight: 400; font-size: 9px; }
+.ho-stats-inline { opacity: 0.55; font-weight: 400; font-size: 11px; }
 .ho-clear {
-    font-family: 'Orbitron', monospace; font-size: 8px;
+    font-family: 'Orbitron', monospace; font-size: 11px;
     color: rgba(255,255,255,0.45); cursor: pointer;
     padding: 2px 6px; border: 1px solid rgba(255,255,255,0.15);
     border-radius: 3px; letter-spacing: 0.5px;
@@ -456,22 +460,22 @@ body {
 #ho-list::-webkit-scrollbar-thumb { background: rgba(0,255,204,0.25); border-radius: 3px; }
 .ho-entry {
     display: flex; align-items: center; gap: 8px;
-    padding: 4px 4px; font-size: 10.5px;
+    padding: 4px 4px; font-size: 12px;
     border-bottom: 1px solid rgba(255,255,255,0.05);
 }
 .ho-time {
     color: rgba(0,255,204,0.55); font-family: 'Share Tech Mono', monospace;
-    flex-shrink: 0; font-size: 10px;
+    flex-shrink: 0; font-size: 11px;
 }
 .ho-badge {
-    font-family: 'Orbitron', monospace; font-size: 8px; font-weight: 700;
+    font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700;
     padding: 1px 5px; border-radius: 3px; letter-spacing: 0.5px;
     flex-shrink: 0; width: 52px; text-align: center;
 }
 .ho-transition { color: #fff; font-weight: bold; font-family: 'Share Tech Mono', monospace; }
 .ho-arrow { color: rgba(255,255,255,0.4); margin: 0 3px; }
 .ho-empty {
-    color: rgba(255,255,255,0.35); font-size: 10px; text-align: center;
+    color: rgba(255,255,255,0.35); font-size: 11px; text-align: center;
     padding: 14px; font-style: italic;
 }
 @keyframes ho-flash { 0% { background: rgba(0,255,204,0.28); } 100% { background: transparent; } }
@@ -497,20 +501,20 @@ body {
     box-shadow: 0 0 6px currentColor;
 }
 .ht-id {
-    font-family: 'Orbitron', monospace; font-size: 11px;
+    font-family: 'Orbitron', monospace; font-size: 12px;
     font-weight: 700; color: #fff;
 }
 .ht-role {
-    font-size: 8px; font-family: 'Orbitron', monospace;
+    font-size: 11px; font-family: 'Orbitron', monospace;
     letter-spacing: 0.5px; padding: 1px 5px; border-radius: 3px;
     margin-left: auto; flex-shrink: 0;
 }
 .ht-name {
-    font-size: 9px; color: rgba(255,255,255,0.55); margin-bottom: 7px;
+    font-size: 11px; color: rgba(255,255,255,0.55); margin-bottom: 7px;
 }
 .ht-grid {
     display: grid; grid-template-columns: auto 1fr; gap: 3px 10px;
-    font-size: 10px;
+    font-size: 11px;
 }
 .ht-k { color: rgba(0,255,204,0.6); }
 .ht-v { color: #fff; font-weight: bold; text-align: right; }
@@ -533,22 +537,22 @@ body {
     box-shadow: 0 0 24px rgba(0,255,204,0.08), inset 0 0 30px rgba(0,0,0,0.4);
 }
 #delay-chart-panel h3 {
-    font-family: 'Orbitron', monospace; font-size: 10px; font-weight: 700;
+    font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700;
     color: #00ffcc; letter-spacing: 1.5px; text-transform: uppercase;
     margin-bottom: 8px; border-bottom: 1px solid rgba(0,255,204,0.2);
     padding-bottom: 7px;
 }
-.dc-legend { display: flex; gap: 14px; margin-bottom: 6px; font-size: 9.5px; }
+.dc-legend { display: flex; gap: 14px; margin-bottom: 6px; font-size: 11px; }
 .dc-leg-item { display: flex; align-items: center; gap: 5px; }
 .dc-leg-line { width: 14px; height: 2.5px; border-radius: 2px; }
 .dc-leg-val { margin-left: auto; font-weight: bold; font-family: 'Orbitron', monospace; }
 #delay-svg { width: 100%; height: 70px; display: block; }
 .dc-axis-label {
-    font-size: 8px; fill: rgba(255,255,255,0.35);
+    font-size: 11px; fill: rgba(255,255,255,0.75);
     font-family: 'Share Tech Mono', monospace;
 }
 
-/* ── Warna dari data: --c (aksen) dan --r (rute) diisi per elemen ── */
+/* ── Warna dari data: --c diisi per elemen ── */
 [hidden] { display: none !important; }
 
 .ut-block, .sat-label.active, .ho-badge {
@@ -562,19 +566,19 @@ body {
 .legend-dot, .ht-dot { background: var(--c); color: var(--c); box-shadow: 0 0 6px var(--c); }
 .legend-line { background: var(--c); }
 .legend-line.dashed { background: none; border-top: 2px dashed var(--c); }
-.dc-leg-line { background: var(--r); }
+.dc-leg-line { background: var(--c); }
 .dc-leg-item { color: rgba(255,255,255,0.75); }
-.dc-leg-val { color: var(--r); }
+.dc-leg-val { color: var(--c); }
 .ht-role { color: var(--c); background: color-mix(in srgb, var(--c) 20%, transparent); }
 
 .const-section { margin-top: 10px; border-top: 1px solid rgba(0,255,204,0.15); padding-top: 8px; }
-.const-title { font-size: 9px; color: rgba(0,255,204,0.6); letter-spacing: 1px; margin-bottom: 6px; }
+.const-title { font-size: 11px; color: rgba(0,255,204,0.6); letter-spacing: 1px; margin-bottom: 6px; }
 .ho-actions { display: flex; gap: 8px; align-items: center; }
-#sat-info-role { font-size: 10px; margin-bottom: 6px; }
+#sat-info-role { font-size: 11px; margin-bottom: 6px; }
 
 /* Grafik dan legenda ditumpuk agar tidak bertabrakan saat jumlah dish bertambah */
 #left-stack {
-    position: absolute; left: 14px; bottom: 20px;
+    position: absolute; left: 14px; bottom: 36px;
     display: flex; flex-direction: column; gap: 12px;
 }
 
@@ -595,8 +599,27 @@ body {
     background: color-mix(in srgb, var(--c) 16%, rgba(4, 14, 28, 0.82));
 }
 .map-style {
-    font: inherit; font-size: 10.5px; color: #fff;
+    font: inherit; font-size: 12px; color: #fff;
     background: rgba(0,25,50,0.9); border: 1px solid rgba(0,255,204,0.35);
     border-radius: 4px; padding: 2px 6px; cursor: pointer;
 }
 .lp-group { display: flex; flex-wrap: wrap; gap: 6px 13px; align-items: center; justify-content: center; }
+.sat-label.active .sat-role { color: color-mix(in srgb, var(--c) 55%, #fff); }
+.ground-label { white-space: nowrap; }
+.collapsed .panel-header { margin-bottom: 0 !important; border-bottom: 0 !important; padding-bottom: 0 !important; }
+
+.ho-stats-inline, .ho-clear { font-family: 'Share Tech Mono', monospace; letter-spacing: 0; text-transform: none; }
+.ho-stats-inline { opacity: 0.75; }
+.ho-badge { width: 62px; font-family: 'Share Tech Mono', monospace; }
+
+/* Layar laptop kecil: panel lebih sempit supaya peta tidak tertutup */
+@media (max-width: 1599px) {
+    #status-panel, #handover-panel { width: 270px; padding: 10px 12px; }
+    #status-panel h3, #handover-panel h3 { letter-spacing: 1px; }
+    #delay-chart-panel, #legend { width: 250px; }
+    #timeline-panel { width: 400px; }
+    #layers-panel { max-width: calc(100vw - 590px); padding: 7px 10px; }
+    .lp-group { gap: 5px 9px; }
+    .layer-toggle { gap: 4px; }
+    .const-section { display: none; }   /* angkanya sudah ada di panel lain */
+}

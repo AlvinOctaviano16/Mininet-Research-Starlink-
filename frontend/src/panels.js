@@ -1,4 +1,4 @@
-import { COLORS, MIN_ELEVATION_DEG, terminalColors } from './config.js';
+import { COLORS, MIN_ELEVATION_DEG, terminalColor } from './config.js';
 import {
     bestElevation, islCount, linkKey, relayCount, routingSummary, satRoles, terminalMode,
 } from './model.js';
@@ -11,15 +11,15 @@ const DASH = '—';
 const km = v => (v === null || v === undefined ? DASH : `${v.toFixed(1)} km`);
 const deg = (v, n = 2) => (v === null || v === undefined ? DASH : `${v.toFixed(n)}°`);
 const hops = path => (path.length ? String(path.length - 1) : DASH);
-const vars = t => {
-    const c = terminalColors(t.index);
-    return { '--c': c.accent, '--r': c.route };
-};
+const vars = t => ({ '--c': terminalColor(t.index) });
+// Batas atas grafik: angka bulat terkecil yang memuat semua nilai.
+const CHART_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500];
 
 /** Ringkasan sambungan untuk lencana, titik status, dan baris Status. */
 export function connection(model) {
     if (model.radar.status === 'unreachable') {
-        return { badge: 'API OFFLINE', live: false, title: 'API Offline', text: 'API tidak terjangkau', banner: null };
+        return { badge: 'API OFFLINE', live: false, title: 'API Offline', text: 'API tidak terjangkau',
+                 banner: ['API OFFLINE', 'Dashboard mencoba lagi terus'] };
     }
     if (model.radar.status !== 'online') {
         return { badge: 'RADAR BERHENTI', live: false, title: 'Radar Berhenti',
@@ -57,8 +57,16 @@ function transition({ from, to }) {
 export class Panels {
     constructor() {
         this.layoutKey = null;
-        document.querySelectorAll('.panel-header').forEach(h =>
-            h.addEventListener('click', () => h.parentElement.classList.toggle('collapsed')));
+        // Layar kecil: legenda dan timeline mulai terlipat. Pilihan pengguna diingat.
+        const small = innerWidth < 1600 || innerHeight < 850;
+        const saved = JSON.parse(localStorage.getItem('sim-panels') ?? '{}');
+        for (const panel of document.querySelectorAll('.panel')) {
+            panel.classList.toggle('collapsed', saved[panel.id] ?? (small && 'foldSmall' in panel.dataset));
+            panel.querySelector('.panel-header').addEventListener('click', () => {
+                saved[panel.id] = panel.classList.toggle('collapsed');
+                localStorage.setItem('sim-panels', JSON.stringify(saved));
+            });
+        }
     }
 
     update(model, history) {
@@ -72,7 +80,7 @@ export class Panels {
 
     // Blok per terminal dibuat dari daftar, hanya saat susunannya berubah.
     #layout(model) {
-        const key = JSON.stringify(model.terminals.map(t => [t.id, t.name, t.profile]));
+        const key = JSON.stringify([model.pops.length, model.terminals.map(t => [t.id, t.name, t.profile])]);
         if (key === this.layoutKey) return;
         this.layoutKey = key;
         const row = (t, field, label) => el('div', { class: 'ut-row' },
@@ -90,18 +98,17 @@ export class Panels {
         $('dc-lines').replaceChildren(...model.terminals.map(t => {
             const path = document.createElementNS(svgNs, 'path');
             path.id = `dc-line-${t.id}`;
-            path.setAttribute('stroke', terminalColors(t.index).route);
+            path.setAttribute('stroke', terminalColor(t.index));
             return path;
         }));
         const legend = (cls, color, text) => el('div', { class: 'legend-item', vars: { '--c': color } },
             el('div', { class: cls }), el('span', {}, text));
-        $('legend').replaceChildren(
-            ...model.terminals.map(t => legend('legend-dot', terminalColors(t.index).accent, `Ingress dan sinyal ${t.short}`)),
-            legend('legend-dot', COLORS.egress, 'Egress dan sinyal ground station'),
+        $('legend-list').replaceChildren(
+            ...model.terminals.map(t => legend('legend-dot', terminalColor(t.index), `${t.short}: ingress, sinyal, rute`)),
+            legend('legend-dot', COLORS.egress, 'Egress dan sinyal gateway'),
             legend('legend-dot', COLORS.relay, 'Satelit relay'),
-            legend('legend-dot', COLORS.idle, 'Satelit idle (panel surya 1: v1.x, 2: v2 mini/v3)'),
-            ...model.terminals.map(t => legend('legend-line', terminalColors(t.index).route, `Rute ISL ${t.short}`)),
-            legend('legend-line', COLORS.isl, 'ISL aktif (batas per versi satelit)'),
+            legend('legend-dot', COLORS.idle, 'Satelit idle'),
+            legend('legend-line', COLORS.isl, 'ISL di luar rute'),
             legend('legend-line dashed', COLORS.dead, 'ISL putus'),
             ...(model.pops.length ? [legend('legend-line dashed', COLORS.pop, 'Serat optik ke PoP')] : []));
     }
@@ -171,7 +178,7 @@ export class Panels {
             const text = ids.map(id => {
                 const sat = model.sats[id];
                 const d = sat?.gw[g.id];
-                return sat ? `${id} (${sat.name})${d ? ` · ${d.toFixed(0)} km` : ''}` : id;
+                return sat ? `${id} (${sat.name})${d ? ` · ${d.toFixed(0)}\u00a0km` : ''}` : id;
             }).join(', ');
             return [`Egress ${g.name}`, text || DASH];
         });
@@ -183,16 +190,17 @@ export class Panels {
     }
 
     #chart(model, history) {
-        const W = 280, H = 70, pad = 4;
+        const W = 280, H = 70, pad = 4, left = 44;   // left: ruang tulisan sumbu
         const all = model.terminals.flatMap(t => history.delays.get(t.id) || []);
-        const yMax = Math.max(20, ...all.filter(v => v !== null)) * 1.15;
-        setText($('dc-ymax'), `${yMax.toFixed(0)} ms`);
+        const top = Math.max(0, ...all.filter(v => v !== null));
+        const yMax = CHART_STEPS.find(step => step >= top) ?? Math.ceil(top);
+        setText($('dc-ymax'), `${yMax} ms`);
         for (const t of model.terminals) {
             setText($(`dc-${t.id}`), this.#delay(t));
             let d = '', pen = 'M';   // data kosong menjadi celah, bukan nol
             (history.delays.get(t.id) || []).forEach((v, i) => {
                 if (v === null) { pen = 'M'; return; }
-                const x = pad + (i / (DELAY_MAX - 1)) * (W - 2 * pad);
+                const x = left + (i / (DELAY_MAX - 1)) * (W - pad - left);
                 const y = H - pad - (v / yMax) * (H - 2 * pad);
                 d += `${pen}${x.toFixed(1)},${y.toFixed(1)}`;
                 pen = 'L';

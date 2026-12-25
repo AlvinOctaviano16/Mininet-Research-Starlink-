@@ -2,13 +2,15 @@
 // disembunyikan; satelitnya tetap bisa diklik atau disorot. Isi ditulis saat data berubah; posisi dihitung saat
 // scene benar-benar dirender (kamera bergerak atau ada tick baru).
 import { Cartesian2, Ellipsoid, EllipsoidalOccluder, SceneTransforms } from 'cesium';
-import { COLORS, terminalColors } from './config.js';
+import { COLORS, terminalColor } from './config.js';
 import { bestElevation, satRoles } from './model.js';
 import { el, setText } from './dom.js';
 import { roleColor } from './scene.js';
 
-// Perkiraan ukuran label (px), agar browser tidak perlu mengukur tiap frame.
-const IDLE_BOX = [74, 16, -20], ACTIVE_BOX = [92, 32, -34], SITE_BOX = [96, 20, 28];
+// Perkiraan tinggi label dan jarak pusatnya dari titik (px); lebar dihitung dari
+// panjang teks. Dengan begitu browser tidak perlu mengukur label tiap frame.
+const BOXES = [[24, 26], [38, -52], [20, -22]];   // lokasi, aktif, idle
+const CHAR_PX = 6.6, PADDING_PX = 20;
 
 const ROLE_TEXT = { ingress: 'IN', egress: 'OUT', relay: 'RELAY' };
 
@@ -40,7 +42,7 @@ export class Labels {
     update(model, layers) {
         this.used = new Set();
         const sites = [
-            ...model.terminals.map(t => [t, terminalColors(t.index).ground]),
+            ...model.terminals.map(t => [t, terminalColor(t.index)]),
             ...model.gateways.map(g => [g, COLORS.gateway]),
             ...model.pops.map(p => [p, COLORS.pop]),
         ];
@@ -94,16 +96,21 @@ export class Labels {
             let visible = position && occluder.isPointVisible(position) &&
                 SceneTransforms.worldToWindowCoordinates(this.scene, position, point);
             if (visible) {
-                const [w, h, dy] = [SITE_BOX, ACTIVE_BOX, IDLE_BOX][kind];
+                const [h, dy] = BOXES[kind];
+                const chars = kind === 1 ? Math.max(12, node.lastChild.textContent.length)
+                    : node.textContent.length;
+                const w = chars * CHAR_PX + PADDING_PX;
                 const box = [point.x - w / 2, point.y + dy - h / 2, point.x + w / 2, point.y + dy + h / 2];
                 if (kind === 2) {
                     visible = !hits(box);
                 }
-                // Label aktif yang bertumpuk digeser ke atas, tidak disembunyikan.
-                for (let i = 0; kind === 1 && i < 4 && hits(box); i++) {
-                    point.y -= h + 2;
-                    box[1] -= h + 2;
-                    box[3] -= h + 2;
+                // Label penting yang bertumpuk digeser, bukan disembunyikan: lokasi
+                // ke bawah, satelit aktif ke atas.
+                const step = kind === 0 ? h + 2 : -(h + 2);
+                for (let i = 0; kind < 2 && i < 5 && hits(box); i++) {
+                    point.y += step;
+                    box[1] += step;
+                    box[3] += step;
                 }
                 if (visible) taken.push(box);
             }

@@ -12,8 +12,8 @@
 <div id="hud">
     <div id="layers-panel">
         <div class="lp-group"><span class="lp-title">LAYERS</span>
-        <label class="layer-toggle"><input type="checkbox" data-layer="routes" checked>Rute ISL</label>
-        <label class="layer-toggle"><input type="checkbox" data-layer="islIdle" checked>ISL Idle</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="routes" checked>Rute</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="islIdle" checked>ISL di Luar Rute</label>
         <label class="layer-toggle"><input type="checkbox" data-layer="signals" checked>Sinyal</label>
         <label class="layer-toggle"><input type="checkbox" data-layer="labels" checked>Label</label>
         <label class="layer-toggle"><input type="checkbox" data-layer="idleSats" checked>Satelit Idle</label>
@@ -35,7 +35,7 @@
         <div class="panel-body">
             <div class="stat-row"><span class="stat-label">Status</span><span class="stat-value" id="stat-status">Menunggu data…</span></div>
             <div class="stat-row"><span class="stat-label">Satelit Terlihat</span><span class="stat-value green" id="stat-count">—</span></div>
-            <div class="stat-row"><span class="stat-label">Timestamp</span><span class="stat-value" id="stat-time">—</span></div>
+            <div class="stat-row"><span class="stat-label">Waktu data radar</span><span class="stat-value" id="stat-time">—</span></div>
             <div class="stat-row"><span class="stat-label">Routing Mode</span><span class="stat-value" id="stat-routing-mode">—</span></div>
             <div class="stat-row"><span class="stat-label">Link/Port Putus</span><span class="stat-value yellow" id="stat-dead-links">—</span></div>
             <div class="const-section">
@@ -48,7 +48,7 @@
                 </div>
             </div>
             <div id="status-banner" hidden><div id="banner-title"></div><div id="banner-text"></div></div>
-            <div id="bent-pipe-banner" hidden>⚠ BENT-PIPE MODE AKTIF<br>Satu satelit relay, tanpa ISL</div>
+            <div id="bent-pipe-banner" hidden>⚠ BENT-PIPE MODE AKTIF<br>Tiap dish lewat satu satelit, tanpa ISL</div>
         </div>
     </div>
 
@@ -77,12 +77,15 @@
                 </svg>
             </div>
         </div>
-        <div id="legend"></div>
+        <div id="legend" class="panel" data-fold-small>
+            <h3 class="panel-header"><span>Legenda</span><span class="collapse-icon">▾</span></h3>
+            <div class="panel-body" id="legend-list"></div>
+        </div>
     </div>
 
-    <div id="timeline-panel" class="panel">
+    <div id="timeline-panel" class="panel" data-fold-small title="Jam kejadian memakai jam komputer">
         <h3 class="panel-header">
-            <span>⟳ Timeline Handover <span class="ho-stats-inline">· <span id="ho-count">0</span> events · <span id="ho-rate">0/min</span></span></span>
+            <span>⟳ Timeline Handover <span class="ho-stats-inline">· <span id="ho-count">0</span> kejadian · <span id="ho-rate">0/min</span></span></span>
             <span class="ho-actions"><span class="ho-clear" id="ho-clear">CLEAR</span><span class="collapse-icon">▾</span></span>
         </h3>
         <div class="panel-body"><div id="ho-list"></div></div>

@@ -4,7 +4,7 @@ import {
     ArcType, Cartesian3, Color, EllipsoidTerrainProvider, HeadingPitchRoll, Material,
     Math as CMath, Model, PointPrimitiveCollection, PolylineCollection, Transforms, Viewer,
 } from 'cesium';
-import { COLORS, FRAME_MS, MIN_ELEVATION_DEG, terminalColors } from './config.js';
+import { COLORS, FRAME_MS, MIN_ELEVATION_DEG, terminalColor } from './config.js';
 import { Earth } from './imagery.js';
 import { linkKey, satRoles } from './model.js';
 import { Motion } from './motion.js';
@@ -257,7 +257,7 @@ export class SatScene {
                 position, size: size + 13, color: css(color, 0.18), outlineColor: css(color, 0.55), outline: 1,
             });
         };
-        model.terminals.forEach(t => dot(t, terminalColors(t.index).ground, 12));
+        model.terminals.forEach(t => dot(t, terminalColor(t.index), 12));
         model.gateways.forEach(g => dot(g, COLORS.egress));
         model.pops.forEach(p => dot(p, COLORS.pop, 9));
 
@@ -317,26 +317,26 @@ export class SatScene {
             }
         }
         for (const t of model.terminals) {
-            const color = terminalColors(t.index);
+            const color = terminalColor(t.index);
             const down = model.sats[t.egress] && t.gateway && this.positions.has(t.gateway);
             if (layers.signals) {
-                if (t.ingressOnMap) this.#flow(`up:${t.id}`, t.id, t.ingress, css(color.accent, 0.95), 8);
+                if (t.ingressOnMap) this.#flow(`up:${t.id}`, t.id, t.ingress, css(color, 0.95), 8);
                 if (down) this.#glow(`gw:${t.gateway}:${t.egress}`, [t.gateway, t.egress], css(COLORS.egress, 0.8), 14, 0.2);
             }
             if (layers.routes) {
                 const width = 10 - t.index % 3 * 2;
                 for (let i = 0; i < t.path.length - 1; i++) {
                     const [a, b] = [t.path[i], t.path[i + 1]];
-                    if (both(a, b)) this.#flow(`route:${t.id}:${i}`, a, b, css(color.route, 1), width);
+                    if (both(a, b)) this.#flow(`route:${t.id}:${i}`, a, b, css(color, 1), width);
                 }
-                if (down) this.#flow(`down:${t.id}`, t.egress, t.gateway, css(color.route, 0.95), width);
+                if (down) this.#flow(`down:${t.id}`, t.egress, t.gateway, css(color, 0.95), width);
             }
         }
     }
 }
 
 export function roleColor(role) {
-    if (role.kind === 'ingress') return terminalColors(role.terminal.index).accent;
+    if (role.kind === 'ingress') return terminalColor(role.terminal.index);
     if (role.kind === 'egress') return COLORS.egress;
     return COLORS.relay;
 }
